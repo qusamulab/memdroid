@@ -64,3 +64,17 @@ func literalPattern(b []byte) Pattern {
 	}
 	return p
 }
+
+func (s *Session) SearchString(value string, enc StringEncoding) (PatternResult, error) {
+	op, err := s.begin(false)
+	if err != nil {
+		return PatternResult{}, err
+	}
+	defer op.finish()
+	result, err := SearchString(op.drv, op.pid, value, enc)
+	if err != nil {
+		return PatternResult{}, err
+	}
+	err = op.commit(TypeBytes, result.CandidateMap(), result.Truncated)
+	return result, err
+}

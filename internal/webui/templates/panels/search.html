@@ -1,0 +1,179 @@
+<section class="panel" id="panel-search" aria-label="Search">
+  <h1 class="page-title">Search memory</h1>
+  <p class="page-description">
+    Scan for a value, change it in the app, then narrow the results
+    with a filter.
+  </p>
+  <div id="search-summary" class="result-summary" hidden>
+    <span id="search-summary-text"></span
+    ><button type="button" class="btn sm" data-panel="candidates">
+      View candidates →
+    </button>
+  </div>
+  <div class="card">
+    <div class="card-title">Value type</div>
+    <div class="row">
+      <label class="field" style="flex: 0 0 auto"
+        ><span>Value type</span
+        ><select id="value-type" data-change="setType">
+          {{range .ValueTypes}}<option>{{.}}</option>{{end}}
+        </select></label
+      >
+      <span class="help"
+        >Changing type clears existing candidates</span
+      >
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <div class="card-title">Value search</div>
+      <div class="row">
+        <label class="field"
+          ><span>Value to find</span
+          ><input
+            id="search-val"
+            data-enter="searchValue"
+            data-requires="attached"
+            placeholder="Value…"
+        /></label>
+        <button
+          class="btn primary"
+          data-click="searchValue"
+          data-requires="attached"
+        >
+          Search
+        </button>
+      </div>
+      <div class="row">
+        <label class="field" style="flex: 0 0 auto"
+          ><span>Memory region</span
+          ><select data-change="regionChanged" id="search-region">
+            <option value="">All regions</option>
+            <option value="heap">Heap only</option>
+            <option value="stack">Stack only</option>
+            <option value="anon">Anon only</option>
+            <option value="custom">Custom range</option>
+          </select></label
+        >
+      </div>
+      <div class="row" id="custom-region" hidden>
+        <label class="field"
+          ><span>Start address</span
+          ><input id="region-start" placeholder="0x1000" /></label
+        ><label class="field"
+          ><span>End address</span
+          ><input id="region-end" placeholder="0x2000"
+        /></label>
+      </div>
+      <div class="row" style="margin-top: 4px">
+        <button class="btn danger sm" data-click="searchReset">
+          ✕ Reset session
+        </button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Filter candidates</div>
+      <div class="btn-group" style="margin-bottom: 10px">
+        <button
+          class="btn sm"
+          data-click="filter"
+          data-requires="candidates"
+          data-args='["changed"]'
+        >
+          Changed
+        </button>
+        <button
+          class="btn sm"
+          data-click="filter"
+          data-requires="candidates"
+          data-args='["unchanged"]'
+        >
+          Unchanged
+        </button>
+        <button
+          class="btn sm"
+          data-click="filter"
+          data-requires="candidates"
+          data-args='["increased"]'
+        >
+          Increased ↑
+        </button>
+        <button
+          class="btn sm"
+          data-click="filter"
+          data-requires="candidates"
+          data-args='["decreased"]'
+        >
+          Decreased ↓
+        </button>
+      </div>
+      <div class="row">
+        <label class="field"
+          ><span>Current value</span
+          ><input
+            id="filter-val"
+            data-enter="filterExact"
+            data-requires="candidates"
+            placeholder="Specific value…"
+        /></label>
+        <button
+          class="btn sm"
+          data-click="filter"
+          data-requires="candidates"
+          data-args='["value"]'
+        >
+          = Exact
+        </button>
+      </div>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <div class="card-title">Byte pattern</div>
+      <div class="row">
+        <label class="field"
+          ><span>Byte pattern</span
+          ><input
+            id="pattern-val"
+            data-enter="searchPattern"
+            data-requires="attached"
+            placeholder="FF 00 ?? 01"
+        /></label>
+        <button
+          class="btn"
+          data-click="searchPattern"
+          data-requires="attached"
+        >
+          Search
+        </button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">String search</div>
+      <div class="row">
+        <label class="field"
+          ><span>Text to find</span
+          ><input
+            id="string-val"
+            data-enter="searchString"
+            data-requires="attached"
+            placeholder="String…"
+        /></label>
+        <label class="field" style="flex: 0 0 auto"
+          ><span>Encoding</span
+          ><select id="string-enc">
+            <option value="utf8">UTF-8</option>
+            <option value="utf16">UTF-16LE</option>
+          </select></label
+        >
+        <button
+          class="btn"
+          data-click="searchString"
+          data-requires="attached"
+        >
+          Search
+        </button>
+      </div>
+    </div>
+  </div>
+</section>

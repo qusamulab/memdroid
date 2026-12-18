@@ -23,14 +23,18 @@ type ProcessInfo struct {
 	Name string
 }
 
-// Driver abstracts all low-level device access so that higher-level packages
-// (search, modify, watch, store) work identically over ADB or any future backend.
-type Driver interface {
-	// Device management
-	ListDevices() ([]string, error) // serial numbers
+// DeviceManager is the unbound device selector shared by the CLI and HTTP API.
+// A process-bound Driver never needs to change the selected device.
+type DeviceManager interface {
+	ListDevices() ([]string, error)
 	SelectDevice(serial string) error
 	DeviceSerial() string
+	ConnectWifi(addr string) error
+	DisconnectWifi(addr string) error
+}
 
+// Driver is the process and memory interface used by the application.
+type Driver interface {
 	// Process management
 	ListProcesses() ([]ProcessInfo, error)
 	Attach(pid int) error

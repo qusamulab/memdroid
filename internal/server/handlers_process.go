@@ -40,7 +40,7 @@ func (h *handler) processSearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name required")
 		return
 	}
-	matches, err := h.adb.FindProcessByName(req.Name)
+	matches, err := h.state.FindProcessByName(req.Name)
 	if err != nil {
 		serverError(w, "search processes", err)
 		return

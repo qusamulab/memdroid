@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 	"sync"
 )
@@ -10,14 +11,23 @@ import (
 // session could pin gigabytes.
 const maxSnapshotBytes = 64 << 20
 
-// --- Snapshots ---
-
-func (s *State) SetSnapshot(addr uintptr, data []byte) {
+func (s *State) SetSnapshotFor(t Target, addr uintptr, data []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.currentTargetLocked(t) {
+		return fmt.Errorf("process changed")
+	}
 	s.snapshots.set(addr, data)
+	return nil
 }
 
-func (s *State) GetSnapshot(addr uintptr) []byte {
-	return s.snapshots.get(addr)
+func (s *State) SnapshotFor(t Target, addr uintptr) ([]byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.currentTargetLocked(t) {
+		return nil, fmt.Errorf("process changed")
+	}
+	return s.snapshots.get(addr), nil
 }
 
 // snapshotStore keeps region snapshots for later diffing, evicting the oldest

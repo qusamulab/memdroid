@@ -12,7 +12,6 @@ import (
 	"memdroid/internal/app"
 	"memdroid/internal/cli"
 	"memdroid/internal/driver/adb"
-	"memdroid/internal/memory/watch"
 	"memdroid/internal/server"
 )
 
@@ -30,10 +29,9 @@ func run() error {
 	flag.Parse()
 
 	d := adb.New()
-	autoSelectDevice(d)
-
 	st := app.NewState(d)
-	installCLIWatchOutput(st)
+	console := cli.New(st, d, os.Stdin, os.Stdout)
+	console.AutoSelectDevice()
 
 	if !server.IsLoopback(*addr) && *token == "" {
 		_, _ = fmt.Fprintf(os.Stderr,
@@ -50,9 +48,10 @@ func run() error {
 		return err
 	}
 
-	fmt.Printf("Web UI: %s\n", server.DisplayURL(*addr))
+	serverURL := server.DisplayURL(*addr)
+	fmt.Printf("Web UI: %s\n", serverURL)
 	if *token != "" {
-		fmt.Printf("Auth token required — open %s/?token=<token>\n", server.DisplayURL(*addr))
+		fmt.Printf("Auth token required — open %s/?token=<token>\n", serverURL)
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -60,7 +59,10 @@ func run() error {
 	serverDone := make(chan error, 1)
 	go func() { serverDone <- srv.ListenAndServe() }()
 	cliDone := make(chan struct{})
-	go func() { cli.Run(st, d, server.DisplayURL(*addr)); close(cliDone) }()
+	go func() {
+		defer close(cliDone)
+		console.Run(serverURL)
+	}()
 	var runErr error
 	select {
 	case <-ctx.Done():
@@ -69,37 +71,4 @@ func run() error {
 	}
 	closeErr := st.Close()
 	return errors.Join(runErr, closeErr, srv.Shutdown())
-}
-
-func autoSelectDevice(d *adb.ADB) {
-	devices, err := d.ListDevices()
-	if err != nil {
-		return
-	}
-	switch len(devices) {
-	case 0:
-		fmt.Println("Warning: no ADB devices connected.")
-	case 1:
-		if err := d.SelectDevice(devices[0]); err == nil {
-			fmt.Printf("Auto-selected device: %s\n", devices[0])
-		}
-	default:
-		cli.SelectDevice(d)
-	}
-}
-
-// installCLIWatchOutput prints watch and alert activity to the terminal. These
-// are registrations rather than assignments, so the server's WebSocket
-// forwarding coexists with them instead of replacing them.
-func installCLIWatchOutput(st *app.State) {
-	st.Watcher.OnChange(func(ev watch.ChangeEvent) {
-		fmt.Printf("[Watch] 0x%x: %s -> %s\n", ev.Addr, ev.Prev, ev.Cur)
-	})
-	st.AlertWatcher.OnAlert(func(ev watch.AlertEvent) {
-		action := "notify"
-		if ev.Triggered {
-			action = "WRITE"
-		}
-		fmt.Printf("[Alert] 0x%x: condition=%s value=%s action=%s\n", ev.Addr, ev.Condition, ev.Value, action)
-	})
 }

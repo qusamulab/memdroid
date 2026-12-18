@@ -2,11 +2,9 @@ package server
 
 import (
 	"net/http"
-	"time"
-)
 
-// defaultPollInterval matches the CLI default for watches and alerts.
-const defaultPollInterval = 500 * time.Millisecond
+	"memdroid/internal/memory/watch"
+)
 
 func (h *handler) watchAdd(w http.ResponseWriter, r *http.Request) {
 	target, ok := h.requireTarget(w)
@@ -25,7 +23,7 @@ func (h *handler) watchAdd(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	interval, ok := requireDuration(w, req.IntervalMs, defaultPollInterval)
+	interval, ok := requireDuration(w, req.IntervalMs, watch.DefaultPollInterval)
 	if !ok {
 		return
 	}
@@ -42,21 +40,7 @@ func (h *handler) watchAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) watchRemove(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
-		Addr string `json:"addr"`
-	}](w, r)
-	if !ok {
-		return
-	}
-	addr, ok := requireAddr(w, req.Addr)
-	if !ok {
-		return
-	}
-	if err := h.state.Watcher.Unwatch(addr); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeOK(w, nil)
+	removeAddress(w, r, h.state.Watcher.Unwatch)
 }
 
 func (h *handler) watchList(w http.ResponseWriter, _ *http.Request) {

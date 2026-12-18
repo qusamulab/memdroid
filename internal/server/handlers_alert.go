@@ -37,7 +37,7 @@ func (h *handler) alertAdd(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	interval, ok := requireDuration(w, req.IntervalMs, defaultPollInterval)
+	interval, ok := requireDuration(w, req.IntervalMs, watch.DefaultPollInterval)
 	if !ok {
 		return
 	}
@@ -68,21 +68,7 @@ func (h *handler) alertAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) alertRemove(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
-		Addr string `json:"addr"`
-	}](w, r)
-	if !ok {
-		return
-	}
-	addr, ok := requireAddr(w, req.Addr)
-	if !ok {
-		return
-	}
-	if err := h.state.AlertWatcher.RemoveAlert(addr); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeOK(w, nil)
+	removeAddress(w, r, h.state.AlertWatcher.RemoveAlert)
 }
 
 func (h *handler) alertList(w http.ResponseWriter, _ *http.Request) {

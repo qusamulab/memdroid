@@ -1,53 +1,67 @@
 package cli
 
-import (
-	"fmt"
-	"strconv"
-
-	"memdroid/internal/driver/adb"
-)
-
-func SelectDevice(d *adb.ADB) {
-	devices, err := d.ListDevices()
+// AutoSelectDevice reuses the startup device list for interactive selection.
+func (c *Console) AutoSelectDevice() {
+	devices, err := c.devices.ListDevices()
 	if err != nil {
-		fmt.Printf("Failed to list devices: %v\n", err)
+		return
+	}
+	switch len(devices) {
+	case 0:
+		c.println("Warning: no ADB devices connected.")
+	case 1:
+		if err := c.devices.SelectDevice(devices[0]); err == nil {
+			c.printf("Auto-selected device: %s\n", devices[0])
+		}
+	default:
+		c.chooseDevice(devices)
+	}
+}
+
+func selectDevice(c *cmd) {
+	devices, err := c.devices.ListDevices()
+	if err != nil {
+		c.printf("Failed to list devices: %v\n", err)
 		return
 	}
 	if len(devices) == 0 {
-		fmt.Println("No devices connected")
+		c.println("No devices connected")
 		return
 	}
-	fmt.Println("Connected devices:")
+	c.chooseDevice(devices)
+}
+
+func (c *Console) chooseDevice(devices []string) {
+	c.println("Connected devices:")
 	for i, s := range devices {
-		fmt.Printf("  %d. %s\n", i+1, s)
+		c.printf("  %d. %s\n", i+1, s)
 	}
-	idx, err := strconv.Atoi(Prompt("Select device number: "))
-	if err != nil || idx < 1 || idx > len(devices) {
-		fmt.Println("Invalid selection")
+	idx, ok := c.choose("Select device number: ", len(devices))
+	if !ok {
 		return
 	}
-	serial := devices[idx-1]
-	if err := d.SelectDevice(serial); err != nil {
-		fmt.Printf("Select device failed: %v\n", err)
+	serial := devices[idx]
+	if err := c.devices.SelectDevice(serial); err != nil {
+		c.printf("Select device failed: %v\n", err)
 		return
 	}
-	fmt.Printf("Using device: %s\n", serial)
+	c.printf("Using device: %s\n", serial)
 }
 
-func ConnectWifi(d *adb.ADB) {
-	addr := Prompt("Host:port (e.g. 192.168.1.5:5555): ")
-	if err := d.ConnectWifi(addr); err != nil {
-		fmt.Printf("Connect failed: %v\n", err)
+func connectWifi(c *cmd) {
+	addr := c.prompt("Host:port (e.g. 192.168.1.5:5555): ")
+	if err := c.devices.ConnectWifi(addr); err != nil {
+		c.printf("Connect failed: %v\n", err)
 		return
 	}
-	fmt.Printf("Connected to %s\n", addr)
+	c.printf("Connected to %s\n", addr)
 }
 
-func DisconnectWifi(d *adb.ADB) {
-	addr := Prompt("Host:port to disconnect: ")
-	if err := d.DisconnectWifi(addr); err != nil {
-		fmt.Printf("Disconnect failed: %v\n", err)
+func disconnectWifi(c *cmd) {
+	addr := c.prompt("Host:port to disconnect: ")
+	if err := c.devices.DisconnectWifi(addr); err != nil {
+		c.printf("Disconnect failed: %v\n", err)
 		return
 	}
-	fmt.Printf("Disconnected from %s\n", addr)
+	c.printf("Disconnected from %s\n", addr)
 }

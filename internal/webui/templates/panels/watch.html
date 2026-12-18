@@ -1,0 +1,23 @@
+<section class="panel" id="panel-watch" aria-label="Watch">
+  <h1 class="page-title">
+    Live watch
+    <span id="watch-state" class="badge off">Connecting…</span>
+  </h1>
+  <div class="card" style="padding: 12px 16px; margin-bottom: 12px">
+    <div class="row" style="margin-bottom: 0">
+      <span style="color: var(--text2); font-size: 12px"
+        >Value changes appear below in real time via WebSocket.</span
+      >
+      <button
+        class="btn danger sm"
+        style="margin-left: auto"
+        data-click="clearWatch"
+      >
+        ✕ Clear
+      </button>
+    </div>
+  </div>
+  <div id="watch-log">
+    <div class="empty" style="padding: 16px">Waiting for events…</div>
+  </div>
+</section>

@@ -1,0 +1,67 @@
+:root {
+  color-scheme: dark;
+  --bg: #0c1117;
+  --bg2: #121a23;
+  --bg3: #1a2532;
+  --border: #263443;
+  --border2: #3b4c60;
+  --text: #e4edf5;
+  --text2: #a0b2c4;
+  --text3: #8095aa;
+  --blue: #71dbc2;
+  --blue-dim: #183d39;
+  --green: #71dbc2;
+  --green-dim: #18352e;
+  --red: #ff9299;
+  --red-dim: #3e242c;
+  --yellow: #edcf86;
+  --yellow-dim: #362f21;
+  --purple: #abcaf4;
+  --radius: 12px;
+  --font: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+[hidden] {
+  display: none !important;
+}
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  font:
+    14px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+h1:focus {
+  outline: none;
+}

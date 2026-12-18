@@ -15,8 +15,11 @@ export async function loadProcessList() {
 function renderProcs(list) {
   const tb = document.getElementById("proc-table");
   if (!list.length) {
-    tb.innerHTML =
-      '<tr><td class="empty" colspan="3">No matching processes. Try another name or refresh the list.</td></tr>';
+    tableMessage(
+      "proc-table",
+      3,
+      "No matching processes. Try another name or refresh the list.",
+    );
     return;
   }
   tb.innerHTML = list

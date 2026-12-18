@@ -9,6 +9,9 @@ import (
 	"memdroid/internal/driver"
 )
 
+// DefaultDumpFile is used when the caller omits a path.
+const DefaultDumpFile = "dump.hex"
+
 const (
 	dumpLineWidth = 16
 	dumpASCIIMin  = 0x20

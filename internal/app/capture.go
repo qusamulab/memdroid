@@ -23,26 +23,13 @@ func (s *State) Capture() (Target, error) {
 		return Target{}, fmt.Errorf("not attached")
 	}
 	if s.session == nil {
-		s.session = search.NewSession(s.pid, s.valueType, s.target)
-		s.session.SetIdentity(s.identities[s.pid])
+		s.newSessionLocked()
 	}
 	return Target{PID: s.pid, Driver: s.target, Session: s.session, ValueType: s.session.Type()}, nil
 }
 
-func (s *State) SetSnapshotFor(t Target, addr uintptr, data []byte) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.target != t.Driver || s.target.Context().Err() != nil {
-		return fmt.Errorf("process changed")
-	}
-	s.snapshots.set(addr, data)
-	return nil
-}
-func (s *State) SnapshotFor(t Target, addr uintptr) ([]byte, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.target != t.Driver || s.target.Context().Err() != nil {
-		return nil, fmt.Errorf("process changed")
-	}
-	return s.snapshots.get(addr), nil
+// currentTargetLocked validates an operation before accessing shared data.
+// The caller holds s.mu so a transition cannot replace the target meanwhile.
+func (s *State) currentTargetLocked(t Target) bool {
+	return s.target != nil && s.target == t.Driver && s.target.Context().Err() == nil
 }

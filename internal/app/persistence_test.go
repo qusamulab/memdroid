@@ -42,7 +42,8 @@ func TestLoadRebindsSessionToLiveDriver(t *testing.T) {
 
 func TestLoadFailureKeepsExistingSession(t *testing.T) {
 	state, _ := newTestState()
-	previous := state.EnsureSession()
+	mustAttach(t, state, 1, "app")
+	previous := state.GetSession()
 	if _, err := state.Load(filepath.Join(t.TempDir(), "missing.json")); err == nil {
 		t.Fatal("missing file should fail")
 	}

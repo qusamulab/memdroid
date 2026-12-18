@@ -1,0 +1,116 @@
+<section class="panel" id="panel-memory" aria-label="Memory">
+  <h1 class="page-title">
+    <span class="icon">✏️</span>Modify / Freeze
+  </h1>
+  <div class="grid2">
+    <div class="card">
+      <div class="card-title">Write value</div>
+      <div class="row">
+        <label class="field"
+          ><span>Address</span
+          ><input id="mod-addr" placeholder="Address (hex)"
+        /></label>
+      </div>
+      <div class="row">
+        <label class="field"
+          ><span>New value</span
+          ><input
+            id="mod-val"
+            data-enter="memModify"
+            data-requires="attached"
+            placeholder="New value"
+        /></label>
+        <button
+          class="btn primary"
+          data-click="memModify"
+          data-requires="attached"
+        >
+          Write
+        </button>
+        <button class="btn" data-click="memUndo" data-requires="undo">
+          ↩ Undo
+        </button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Freeze address</div>
+      <div class="row">
+        <label class="field"
+          ><span>Address</span
+          ><input id="freeze-addr" placeholder="Address (hex)"
+        /></label>
+      </div>
+      <div class="row">
+        <label class="field"
+          ><span>Value to hold</span
+          ><input
+            id="freeze-val"
+            data-enter="memFreeze"
+            data-requires="attached"
+            placeholder="Value to hold"
+        /></label>
+        <button
+          class="btn success"
+          data-click="memFreeze"
+          data-requires="attached"
+        >
+          ❄ Freeze
+        </button>
+      </div>
+      <div class="row" style="margin-top: 4px">
+        <label class="field"
+          ><span>Address</span
+          ><input
+            id="unfreeze-addr"
+            placeholder="Address to unfreeze (hex)"
+        /></label>
+        <button
+          class="btn danger"
+          data-click="memUnfreeze"
+          data-requires="attached"
+        >
+          Unfreeze
+        </button>
+      </div>
+      <div
+        class="row"
+        style="
+          margin-top: 8px;
+          border-top: 1px solid var(--border);
+          padding-top: 8px;
+        "
+      >
+        <label class="field" style="max-width: 130px"
+          ><span>Interval (ms)</span
+          ><input
+            id="freeze-interval"
+            placeholder="Interval ms [100]"
+        /></label>
+        <button class="btn sm" data-click="setFreezeInterval">
+          Set interval
+        </button>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">Frozen addresses</div>
+    <div class="row">
+      <button class="btn" data-click="loadFrozen">↺ Refresh</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Address</th>
+            <th style="width: 120px"></th>
+          </tr>
+        </thead>
+        <tbody id="frozen-table">
+          <tr>
+            <td class="empty" colspan="2">None frozen</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>

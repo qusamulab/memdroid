@@ -277,3 +277,17 @@ func TestCandidateWidth(t *testing.T) {
 		})
 	}
 }
+
+func TestSummaryClearsTruncationWithCandidates(t *testing.T) {
+	s := NewSession(1, TypeInt32, drivertest.New())
+	s.SetCandidates(map[uintptr][]byte{0x1000: {1, 0, 0, 0}})
+	s.SetTruncated(true)
+	s.SetType(TypeInt32)
+	if got := s.Summary(); got != (Summary{ValueType: TypeInt32, Candidates: 1, Truncated: true}) {
+		t.Fatalf("same type changed summary: %+v", got)
+	}
+	s.SetType(TypeFloat32)
+	if got := s.Summary(); got != (Summary{ValueType: TypeFloat32}) {
+		t.Fatalf("previous results survived a type change: %+v", got)
+	}
+}

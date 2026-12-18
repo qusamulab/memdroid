@@ -1,0 +1,23 @@
+<section class="panel" id="panel-session" aria-label="Session">
+  <h1 class="page-title">
+    <span class="icon">💾</span>Save / Load Session
+  </h1>
+  <div class="card">
+    <div class="card-title">State file (bookmarks + candidates)</div>
+    <div class="row">
+      <label class="field"
+        ><span>File path</span
+        ><input id="sess-path" placeholder="memdroid.json"
+      /></label>
+      <button class="btn primary" data-click="sessSave">
+        💾 Save
+      </button>
+      <button class="btn" data-click="sessLoad">📂 Load</button>
+    </div>
+    <p
+      style="color: var(--text3); font-size: 11.5px; margin-top: 8px"
+    >
+      Session file path is relative to where memdroid was started.
+    </p>
+  </div>
+</section>

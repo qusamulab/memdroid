@@ -93,3 +93,156 @@ func TestConcurrentDetachReleasesEachProcessOnce(t *testing.T) {
 		t.Fatal("detach left active process state behind")
 	}
 }
+
+// --- multi-attach ---
+
+func TestAttachedListIsSortedByPID(t *testing.T) {
+	s, _ := newTestState()
+	mustAttach(t, s, 300, "c")
+	mustAttach(t, s, 100, "a")
+	mustAttach(t, s, 200, "b")
+
+	want := []AttachedProcess{{100, "a"}, {200, "b"}, {300, "c"}}
+	got := s.ListAttached()
+	if len(got) != len(want) {
+		t.Fatalf("ListAttached() = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("entry %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+
+	// The order must be stable across repeated calls; the CLI numbers this list.
+	for i := 0; i < 20; i++ {
+		again := s.ListAttached()
+		for j := range want {
+			if again[j] != want[j] {
+				t.Fatalf("call %d entry %d = %+v, want %+v", i, j, again[j], want[j])
+			}
+		}
+	}
+}
+
+func TestReattachOverwritesName(t *testing.T) {
+	s, _ := newTestState()
+	mustAttach(t, s, 1, "old")
+	mustAttach(t, s, 1, "new")
+
+	got := s.ListAttached()
+	if len(got) != 1 || got[0].Name != "new" {
+		t.Errorf("ListAttached() = %+v, want a single entry named %q", got, "new")
+	}
+}
+
+// --- detach ---
+
+func TestDetachPromotesNextProcess(t *testing.T) {
+	s, fake := newTestState()
+	mustAttach(t, s, 200, "second")
+	mustAttach(t, s, 100, "first")
+
+	detached, next, err := s.Detach()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if detached != 100 {
+		t.Errorf("detached = %d, want 100", detached)
+	}
+	if next != (AttachedProcess{PID: 200, Name: "second"}) {
+		t.Errorf("next = %+v, want {200 second}", next)
+	}
+	if got := s.GetPID(); got != 200 {
+		t.Errorf("GetPID() = %d, want 200", got)
+	}
+	sess := s.GetSession()
+	if sess == nil {
+		t.Fatal("a fresh session must be created for the promoted process")
+	}
+	if got := sess.PID(); got != 200 {
+		t.Errorf("session PID = %d, want 200", got)
+	}
+	if fake.Attached(100) {
+		t.Error("the driver did not see the Detach for pid 100")
+	}
+	if !fake.Attached(200) {
+		t.Error("pid 200 must stay attached at the driver level")
+	}
+	if got := s.ListAttached(); len(got) != 1 || got[0].PID != 200 {
+		t.Errorf("ListAttached() = %+v, want only pid 200", got)
+	}
+}
+
+func TestDetachLastProcessClearsState(t *testing.T) {
+	s, fake := newTestState()
+	mustAttach(t, s, 100, "only")
+
+	detached, next, err := s.Detach()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if detached != 100 {
+		t.Errorf("detached = %d, want 100", detached)
+	}
+	if next != (AttachedProcess{}) {
+		t.Errorf("next = %+v, want the zero value", next)
+	}
+	if got := s.GetPID(); got != 0 {
+		t.Errorf("GetPID() = %d, want 0", got)
+	}
+	if s.GetSession() != nil {
+		t.Error("GetSession() must be nil after detaching the last process")
+	}
+	if fake.Attached(100) {
+		t.Error("the driver did not see the Detach")
+	}
+	if got := s.ListAttached(); len(got) != 0 {
+		t.Errorf("ListAttached() = %+v, want empty", got)
+	}
+}
+
+func TestDetachWithNothingAttached(t *testing.T) {
+	s, _ := newTestState()
+
+	detached, next, err := s.Detach()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if detached != 0 {
+		t.Errorf("detached = %d, want 0", detached)
+	}
+	if next != (AttachedProcess{}) {
+		t.Errorf("next = %+v, want the zero value", next)
+	}
+	if s.GetSession() != nil {
+		t.Error("Detach with no PID must not create a session")
+	}
+}
+
+func TestDetachStopsBackgroundWork(t *testing.T) {
+	s, fake := newTestState()
+	mustAttach(t, s, 1, "proc")
+
+	// A freeze and a watch on the same address exercise all three teardown paths.
+	if err := s.Freezer.Freeze(fake, 1, 0x1000, []byte{1, 0, 0, 0}); err != nil {
+		t.Fatalf("Freeze: %v", err)
+	}
+	if got := len(s.Freezer.List()); got != 1 {
+		t.Fatalf("frozen count = %d, want 1", got)
+	}
+
+	s.Detach()
+
+	if got := s.Freezer.List(); len(got) != 0 {
+		t.Errorf("Freezer.List() = %+v, want empty after Detach", got)
+	}
+	if got := s.Watcher.List(); len(got) != 0 {
+		t.Errorf("Watcher.List() = %+v, want empty after Detach", got)
+	}
+	if got := s.AlertWatcher.List(); len(got) != 0 {
+		t.Errorf("AlertWatcher.List() = %+v, want empty after Detach", got)
+	}
+}

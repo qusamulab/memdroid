@@ -6,10 +6,7 @@ import (
 	"testing"
 )
 
-// TestADBEndpointsValidateBeforeShellingOut covers only the branches that run
-// before the first exec, so the suite never depends on a real adb binary or a
-// connected device.
-func TestADBEndpointsValidateBeforeShellingOut(t *testing.T) {
+func TestDeviceRequestValidation(t *testing.T) {
 	e := newEnv(t, Config{})
 
 	tests := []struct {
@@ -33,5 +30,18 @@ func TestADBEndpointsValidateBeforeShellingOut(t *testing.T) {
 				t.Errorf("error = %q, want it to contain %q", msg, tc.wantSub)
 			}
 		})
+	}
+}
+
+func TestDeviceSelectionAndStatusShareDriver(t *testing.T) {
+	e := newEnv(t, Config{})
+	devices := e.arr(http.MethodGet, "/api/device/list", "", http.StatusOK)
+	if len(devices) != 1 || str(t, object(t, devices[0]), "serial") != "fake-device" {
+		t.Fatalf("device list = %v", devices)
+	}
+	e.obj(http.MethodPost, "/api/device/select", `{"serial":"fake-device"}`, http.StatusOK)
+	got := e.obj(http.MethodGet, "/api/status", "", http.StatusOK)
+	if str(t, got, "device") != "fake-device" || e.fake.DeviceSerial() != "fake-device" {
+		t.Fatalf("selection not reflected in status: %v", got)
 	}
 }

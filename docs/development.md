@@ -50,14 +50,16 @@ Enabled: `gofmt`, `goimports`, `govet`, `errcheck`, `staticcheck`
 ```bash
 go test -race -count=1 ./...
 go vet ./...
+golangci-lint run ./...
 go build ./...
 node --test internal/webui/tests/*.test.mjs
 ```
 
-Go tests use an in-memory driver, so an Android device and `adb` are not
-required. UI asset tests walk the embedded module graph and verify that every
-referenced file is served with browser-compatible MIME types. The Node tests
-cover API errors and escaping of dynamic action arguments.
+The Go tests run without an Android device or `adb`. CLI tests use
+`cli.New` with a reader and writer, and HTTP tests pass one in-memory driver
+to the application and server. UI tests check the rendered panels, CSS,
+JavaScript imports and MIME types. Node tests check the action registry,
+control requirements, API errors and escaping of dynamic arguments.
 
 For visual checks, run `go run ./cmd/memdroid` and open the displayed URL.
 Check device selection, attach, search/filter, candidate pagination, editing
@@ -74,16 +76,20 @@ an actionable error in the device list.
    - `internal/memory/store/` — bookmarks, imports and file formats
    - `internal/driver/adb/` — ADB transport
 
-2. Add CLI prompts/output to the matching file in `internal/cli/` and register
-   its key, label and action together in `menu.go`.
+2. Add a `func(*cmd)` action to the matching file in `internal/cli/`. Use the
+   console helpers for prompts and output. Register its key and label in
+   `menu.go`, using `attached` or `withSession` for commands with prerequisites.
+   Use the captured target throughout the command.
 
 3. Add HTTP handlers to `internal/server/handlers_<resource>.go` and register
    their paths in `routes.go`. Keep resource tests beside the handlers.
 
-4. Add browser actions to a feature module under `internal/webui/static/js/`.
-   Register new modules in `app.js`, use declarative action attributes in the
-   markup, and keep styling in `styles.css`. Assets are embedded automatically;
-   restart the Go server and reload the browser after editing them.
+4. In `internal/webui/`, add the panel to `templates/panels/<name>.html`
+   and include it in `templates/index.html` alongside its navigation button.
+   Use declarative action attributes. Register feature modules and panel
+   loaders in `static/js/registry.js`. Edit the matching file under `styles/`.
+   If you add a stylesheet, include it in the cascade order in `webui.go`.
+   Rebuild and restart the Go server after editing embedded assets.
 
 5. Update [Usage](usage.md), [API Reference](api.md) and
    [Architecture](architecture.md) when behavior or structure changes.

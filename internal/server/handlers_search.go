@@ -9,24 +9,6 @@ import (
 	"memdroid/internal/memory/search"
 )
 
-const defaultPageSize = 100
-
-// applyValueType switches the active type when the request names one. The type
-// lives on the session, so this keeps a scan and the formatting of its results
-// in agreement.
-func (h *handler) applyValueType(w http.ResponseWriter, name string) (search.ValueType, bool) {
-	if name == "" {
-		return h.state.GetValueType(), true
-	}
-	vt, err := search.ParseValueType(name)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return 0, false
-	}
-	h.state.SetValueType(vt)
-	return vt, true
-}
-
 // parseRegionFilter maps the optional region selector in a search request.
 func parseRegionFilter(w http.ResponseWriter, name, startStr, endStr string) (driver.RegionFilter, uintptr, uintptr, bool) {
 	var start, end uintptr
@@ -99,7 +81,7 @@ func (h *handler) searchValue(w http.ResponseWriter, r *http.Request) {
 		searchError(w, "search", err)
 		return
 	}
-	writeJSON(w, map[string]any{"candidates": sess.CandidateCount(), "truncated": sess.Truncated()})
+	writeCandidateCount(w, sess.Summary())
 }
 
 func (h *handler) searchPattern(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +110,7 @@ func (h *handler) searchPattern(w http.ResponseWriter, r *http.Request) {
 		searchError(w, "pattern search", err)
 		return
 	}
-	h.writeScanResult(w, sess, result)
+	writeScanResult(w, result)
 }
 
 func (h *handler) searchString(w http.ResponseWriter, r *http.Request) {
@@ -162,14 +144,18 @@ func (h *handler) searchString(w http.ResponseWriter, r *http.Request) {
 		searchError(w, "string search", err)
 		return
 	}
-	h.writeScanResult(w, sess, result)
+	writeScanResult(w, result)
+}
+
+func writeCandidateCount(w http.ResponseWriter, summary search.Summary) {
+	writeJSON(w, map[string]any{"candidates": summary.Candidates, "truncated": summary.Truncated})
 }
 
 // writeScanResult reports a result already committed to the captured session.
-func (h *handler) writeScanResult(w http.ResponseWriter, sess *search.Session, result search.PatternResult) {
+func writeScanResult(w http.ResponseWriter, result search.PatternResult) {
 	writeJSON(w, map[string]any{
 		"count":      len(result.Matches),
-		"candidates": sess.CandidateCount(),
+		"candidates": len(result.Matches),
 		"truncated":  result.Truncated,
 	})
 }
@@ -205,38 +191,7 @@ func (h *handler) searchFilter(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, map[string]any{"candidates": sess.CandidateCount(), "truncated": sess.Truncated()})
-}
-
-func (h *handler) searchCandidates(w http.ResponseWriter, r *http.Request) {
-	pageSize := min(queryInt(r, "page_size", defaultPageSize, 1), 1000)
-	page := queryInt(r, "page", 0, 0)
-
-	sess := h.state.GetSession()
-	if sess == nil {
-		writeJSON(w, map[string]any{"total": 0, "page": page, "page_size": pageSize, "items": []any{}})
-		return
-	}
-
-	// Page copies only the requested slice, so this stays cheap even when the
-	// candidate set has millions of entries.
-	candidates, total, vt := sess.TypedPage(page*pageSize, pageSize)
-
-	type entry struct {
-		Addr  hexAddr `json:"addr"`
-		Value string  `json:"value"`
-	}
-	items := make([]entry, len(candidates))
-	for i, c := range candidates {
-		items[i] = entry{Addr: hexAddr(c.Addr), Value: search.FormatValue(c.Value, vt)}
-	}
-
-	writeJSON(w, map[string]any{
-		"total":     total,
-		"page":      page,
-		"page_size": pageSize,
-		"items":     items,
-	})
+	writeCandidateCount(w, sess.Summary())
 }
 
 func (h *handler) searchReset(w http.ResponseWriter, _ *http.Request) {
@@ -244,31 +199,6 @@ func (h *handler) searchReset(w http.ResponseWriter, _ *http.Request) {
 		sess.Reset()
 	}
 	writeOK(w, nil)
-}
-
-func (h *handler) searchTypes(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, map[string]any{
-		"types":   search.ValueTypeNames(),
-		"current": h.state.GetValueType().String(),
-	})
-}
-
-func (h *handler) searchSetType(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
-		Type string `json:"type"`
-	}](w, r)
-	if !ok {
-		return
-	}
-	if req.Type == "" {
-		writeError(w, http.StatusBadRequest, "type required")
-		return
-	}
-	vt, ok := h.applyValueType(w, req.Type)
-	if !ok {
-		return
-	}
-	writeOK(w, map[string]any{"value_type": vt.String()})
 }
 
 func searchError(w http.ResponseWriter, op string, err error) {

@@ -87,6 +87,19 @@ func (f *Fake) DeviceSerial() string {
 	return f.serial
 }
 
+func (f *Fake) ConnectWifi(addr string) error {
+	return f.SelectDevice(addr)
+}
+
+func (f *Fake) DisconnectWifi(addr string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.serial == addr {
+		f.serial = ""
+	}
+	return nil
+}
+
 // --- process management ---
 
 func (f *Fake) ListProcesses() ([]driver.ProcessInfo, error) { return f.procs, nil }
@@ -197,7 +210,7 @@ func (f *Fake) ReadMapsFiltered(_ int, filter driver.RegionFilter, customStart, 
 	return out, nil
 }
 
-// Compile-time check.
+var _ driver.DeviceManager = (*Fake)(nil)
 var _ driver.Driver = (*Fake)(nil)
 
 // ProcessIdentity is stable for a fake process and differs across devices/PIDs.

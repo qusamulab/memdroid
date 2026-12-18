@@ -5,17 +5,44 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
-	"memdroid/internal/memory/search"
+	"memdroid/internal/driver"
 )
 
-// AttachedProcess holds info about an attached process.
+// Keep the display name and saved-session identity together for each PID.
+type attachment struct {
+	name     string
+	identity string
+}
+
+type processIdentifier interface {
+	ProcessIdentity(pid int) (string, error)
+}
+
+// AttachedProcess is the public listing of an attachment.
 type AttachedProcess struct {
 	PID  int
 	Name string
 }
 
 var ErrProcessNotAttached = errors.New("pid is not attached")
+
+// FindProcessByName returns all processes whose name contains substr.
+func (s *State) FindProcessByName(substr string) ([]driver.ProcessInfo, error) {
+	all, err := s.GetDriver().ListProcesses()
+	if err != nil {
+		return nil, err
+	}
+	var out []driver.ProcessInfo
+	lower := strings.ToLower(substr)
+	for _, p := range all {
+		if strings.Contains(strings.ToLower(p.Name), lower) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
 
 // Attach pauses the target and publishes its PID and fresh search session as
 // one state change. Both frontends use this operation.
@@ -32,14 +59,16 @@ func (s *State) Attach(pid int, name string) error {
 		return err
 	}
 	identity := rand.Text()
-	if d, ok := s.drv.(interface{ ProcessIdentity(int) (string, error) }); ok {
+	if d, ok := s.drv.(processIdentifier); ok {
 		var err error
 		identity, err = d.ProcessIdentity(pid)
 		if err != nil {
 			resumeErr := s.drv.Detach(pid)
 			if resumeErr != nil {
 				s.mu.Lock()
-				s.attached[pid] = name
+				pending := s.attached[pid]
+				pending.name = name
+				s.attached[pid] = pending
 				s.mu.Unlock()
 			}
 			return errors.Join(err, resumeErr)
@@ -48,8 +77,7 @@ func (s *State) Attach(pid int, name string) error {
 	s.stopActive()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.identities[pid] = identity
-	s.attached[pid] = name
+	s.attached[pid] = attachment{name: name, identity: identity}
 	s.activateLocked(pid)
 	return nil
 }
@@ -75,34 +103,13 @@ func (s *State) SwitchProcess(pid int) error {
 func (s *State) activateLocked(pid int) {
 	s.pid = pid
 	s.target = newTarget(s.drv, pid)
-	s.session = search.NewSession(pid, s.valueType, s.target)
-	s.session.SetIdentity(s.identities[pid])
+	s.newSessionLocked()
 }
 
 func (s *State) GetPID() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.pid
-}
-
-func (s *State) SetPID(pid int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pid = pid
-}
-
-// --- Multi-attach ---
-
-func (s *State) AddAttached(pid int, name string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.attached[pid] = name
-}
-
-func (s *State) RemoveAttached(pid int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.attached, pid)
 }
 
 // ListAttached returns every attached process, ordered by PID so the CLI's
@@ -138,7 +145,6 @@ func (s *State) Detach() (detached int, next AttachedProcess, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.attached, pid)
-	delete(s.identities, pid)
 	for _, p := range s.sortedAttachedLocked() {
 		s.activateLocked(p.PID)
 		return pid, p, nil
@@ -162,7 +168,6 @@ func (s *State) Close() error {
 		}
 		s.mu.Lock()
 		delete(s.attached, p.PID)
-		delete(s.identities, p.PID)
 		s.mu.Unlock()
 	}
 	s.mu.Lock()
@@ -175,8 +180,8 @@ func (s *State) Close() error {
 // caller must hold s.mu.
 func (s *State) sortedAttachedLocked() []AttachedProcess {
 	procs := make([]AttachedProcess, 0, len(s.attached))
-	for pid, name := range s.attached {
-		procs = append(procs, AttachedProcess{PID: pid, Name: name})
+	for pid, a := range s.attached {
+		procs = append(procs, AttachedProcess{PID: pid, Name: a.name})
 	}
 	slices.SortFunc(procs, func(a, b AttachedProcess) int { return a.PID - b.PID })
 	return procs

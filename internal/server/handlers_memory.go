@@ -17,18 +17,7 @@ func (h *handler) memoryModify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pid := target.PID
-	req, ok := decodeJSON[struct {
-		Addr  string `json:"addr"`
-		Value string `json:"value"`
-	}](w, r)
-	if !ok {
-		return
-	}
-	addr, ok := requireAddr(w, req.Addr)
-	if !ok {
-		return
-	}
-	val, ok := requireValue(w, req.Value, target.ValueType)
+	addr, val, ok := decodeAddressValue(w, r, target.ValueType)
 	if !ok {
 		return
 	}
@@ -46,10 +35,7 @@ func (h *handler) memoryWriteString(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pid := target.PID
-	req, ok := decodeJSON[struct {
-		Addr  string `json:"addr"`
-		Value string `json:"value"`
-	}](w, r)
+	req, ok := decodeJSON[addressValueRequest](w, r)
 	if !ok {
 		return
 	}
@@ -132,7 +118,7 @@ func (h *handler) memoryDump(w http.ResponseWriter, r *http.Request) {
 	if !requireSize(w, req.Size, maxDumpBytes) {
 		return
 	}
-	path, ok := h.resolvePath(w, req.Path, "dump.hex")
+	path, ok := h.resolvePath(w, req.Path, modify.DefaultDumpFile)
 	if !ok {
 		return
 	}

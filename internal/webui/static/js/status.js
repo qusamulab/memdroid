@@ -1,7 +1,6 @@
 import { api } from "./api.js";
-import { setStatus } from "./ui.js";
 
-let latest;
+let latest = {};
 let inFlight;
 
 export function getStatus() {
@@ -25,12 +24,9 @@ async function updateStatus() {
   connection.classList.toggle("online", !status.error);
   notice.hidden = !status.error;
   notice.textContent = status.error || "";
-  if (status.error) {
-    setStatus({});
-    return;
-  }
-  latest = status;
-  setStatus(status);
+  latest = status.error ? {} : status;
+  document.dispatchEvent(new Event("statuschange"));
+  if (status.error) return;
 
   function badge(id, text, active) {
     const el = document.getElementById(id);
