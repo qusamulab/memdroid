@@ -117,3 +117,15 @@ func ctVariableType(s string) search.ValueType {
 		return search.TypeInt32
 	}
 }
+
+// ImportCT appends one parsed file as a single change to the list.
+func (bl *BookmarkList) ImportCT(path string) (int, error) {
+	entries, err := ImportCT(path)
+	if err != nil {
+		return 0, err
+	}
+	bl.mu.Lock()
+	defer bl.mu.Unlock()
+	bl.entries = append(bl.entries, entries...)
+	return len(entries), nil
+}

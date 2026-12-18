@@ -1,0 +1,41 @@
+<section class="panel" id="panel-maps" aria-label="Maps">
+  <h1 class="page-title"><span class="icon">🗺️</span>Memory Maps</h1>
+  <div class="card" style="padding: 12px 16px">
+    <div class="row" style="margin-bottom: 0">
+      <label class="field"
+        ><span>Filter maps</span
+        ><input
+          id="maps-filter"
+          placeholder="Filter by name…"
+          data-input="filterMaps"
+      /></label>
+      <button
+        class="btn"
+        data-click="loadMaps"
+        data-requires="attached"
+      >
+        ↺ Refresh
+      </button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Start</th>
+          <th>End</th>
+          <th>Size</th>
+          <th>Name</th>
+          <th style="width: 100px"></th>
+        </tr>
+      </thead>
+      <tbody id="maps-table">
+        <tr>
+          <td class="empty" colspan="5">
+            Attach a process to inspect its memory regions.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>

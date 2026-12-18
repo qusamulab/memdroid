@@ -1,69 +1,59 @@
 package cli
 
-import (
-	"fmt"
-	"strconv"
+import "strconv"
 
-	"memdroid/internal/app"
-	"memdroid/internal/memory/store"
-)
-
-func BookmarkList(st *app.State) {
-	bl := st.GetBookmarks()
+func bookmarkList(c *cmd) {
+	bl := c.st.GetBookmarks()
 	if bl.Len() == 0 {
-		fmt.Println("No bookmarks")
+		c.println("No bookmarks")
 		return
 	}
-	vals := bl.Values(st.GetDriver(), st.GetPID())
+	vals := bl.Values(c.Driver, c.PID)
 	for i, b := range bl.Entries() {
-		fmt.Printf("[%d] 0x%x  %-20s  %s = %s\n", i, b.Addr, b.Label, b.VType, vals[b.Addr])
+		c.printf("[%d] 0x%x  %-20s  %s = %s\n", i, b.Addr, b.Label, b.VType, vals[b.Addr])
 	}
 }
 
-func ImportCT(st *app.State) {
-	path := Prompt("CT file path: ")
+func importCT(c *cmd) {
+	path := c.prompt("CT file path: ")
 	if path == "" {
-		fmt.Println("Path required")
+		c.println("Path required")
 		return
 	}
-	bookmarks, err := store.ImportCT(path)
+	count, err := c.st.GetBookmarks().ImportCT(path)
 	if err != nil {
-		fmt.Printf("Import failed: %v\n", err)
+		c.printf("Import failed: %v\n", err)
 		return
 	}
-	bl := st.GetBookmarks()
-	for _, b := range bookmarks {
-		bl.Add(b.Addr, b.Label, b.VType)
-	}
-	fmt.Printf("Imported %d bookmarks from %s\n", len(bookmarks), path)
+	c.printf("Imported %d bookmarks from %s\n", count, path)
 }
 
 func addBookmark(c *cmd) {
-	addr, ok := ParseAddr("Address (hex): ")
+	addr, ok := c.parseAddr("Address (hex): ")
 	if !ok {
 		return
 	}
-	c.st.GetBookmarks().Add(addr, Prompt("Label: "), c.vt)
-	fmt.Printf("Bookmarked 0x%x\n", addr)
+	c.st.GetBookmarks().Add(addr, c.prompt("Label: "), c.ValueType)
+	c.printf("Bookmarked 0x%x\n", addr)
 }
 
 func modifyAllBookmarks(c *cmd) {
-	val, ok := ParseValue("Value: ", c.vt)
+	val, ok := c.parseValue("Value: ")
 	if !ok {
 		return
 	}
-	count := c.st.GetBookmarks().ModifyAll(c.drv, c.pid, val, c.vt)
-	fmt.Printf("Modified %d bookmarks\n", count)
+	count := c.st.GetBookmarks().ModifyAll(c.Driver, c.PID, val, c.ValueType)
+	c.printf("Modified %d bookmarks\n", count)
 }
 
 func removeBookmark(c *cmd) {
-	BookmarkList(c.st)
-	idx, err := strconv.Atoi(Prompt("Index to remove: "))
+	bookmarkList(c)
+	idx, err := strconv.Atoi(c.prompt("Index to remove: "))
 	if err != nil {
-		fmt.Println("Invalid index")
+		c.println("Invalid index")
 		return
 	}
 	if err := c.st.GetBookmarks().Remove(idx); err != nil {
-		fmt.Printf("Remove: %v\n", err)
+		c.printf("Remove: %v\n", err)
 	}
 }

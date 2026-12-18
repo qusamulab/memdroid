@@ -129,3 +129,17 @@ func SearchPattern(drv driver.Driver, pid int, pattern Pattern) (PatternResult, 
 	}
 	return PatternResult{Matches: matches, Truncated: truncated}, nil
 }
+
+func (s *Session) SearchPattern(p Pattern) (PatternResult, error) {
+	op, err := s.begin(false)
+	if err != nil {
+		return PatternResult{}, err
+	}
+	defer op.finish()
+	result, err := SearchPattern(op.drv, op.pid, p)
+	if err != nil {
+		return PatternResult{}, err
+	}
+	err = op.commit(TypeBytes, result.CandidateMap(), result.Truncated)
+	return result, err
+}

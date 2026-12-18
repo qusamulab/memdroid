@@ -5,76 +5,67 @@ import (
 	"strconv"
 	"strings"
 
-	"memdroid/internal/app"
 	"memdroid/internal/memory/pointer"
 )
 
-func PointerScan(st *app.State) {
-	target, attached := currentTarget(st)
-	if !attached {
-		return
-	}
-	addr, ok := ParseAddr("Target address (hex): ")
+func pointerScan(c *cmd) {
+	addr, ok := c.parseAddr("Target address (hex): ")
 	if !ok {
 		return
 	}
-	depthStr := Prompt("Max depth [default: 5]: ")
+	depthStr := c.prompt("Max depth [default: 5]: ")
 	maxDepth := pointer.DefaultMaxDepth
 	if depthStr != "" {
 		if v, err := strconv.Atoi(depthStr); err == nil && v > 0 {
 			maxDepth = v
 		}
 	}
-	offsetStr := Prompt(fmt.Sprintf("Max offset [default: 0x%x]: ", pointer.DefaultMaxOffset))
+	offsetStr := c.prompt(fmt.Sprintf("Max offset [default: 0x%x]: ", pointer.DefaultMaxOffset))
 	maxOffset := uintptr(pointer.DefaultMaxOffset)
 	if offsetStr != "" {
 		if v, err := strconv.ParseUint(offsetStr, 0, 64); err == nil {
 			maxOffset = uintptr(v)
 		}
 	}
-	fmt.Println("Scanning... (this may take a while)")
-	result, err := pointer.Scan(target.Driver, target.PID, addr, maxDepth, maxOffset)
+	c.println("Scanning... (this may take a while)")
+	result, err := pointer.Scan(c.Driver, c.PID, addr, maxDepth, maxOffset)
 	if err != nil {
-		fmt.Printf("Pointer scan failed: %v\n", err)
+		c.printf("Pointer scan failed: %v\n", err)
 		return
 	}
 	if len(result.Chains) == 0 {
-		fmt.Println("No pointer chains found")
+		c.println("No pointer chains found")
 		return
 	}
-	fmt.Printf("Found %d chains:\n", len(result.Chains))
-	for i, c := range result.Chains {
-		fmt.Printf("  [%d] %s\n", i+1, pointer.FormatChain(c))
+	c.printf("Found %d chains:\n", len(result.Chains))
+	for i, chain := range result.Chains {
+		c.printf("  [%d] %s\n", i+1, pointer.FormatChain(chain))
 	}
 }
 
-func PointerResolve(st *app.State) {
-	target, attached := currentTarget(st)
-	if !attached {
-		return
-	}
-	label := Prompt("Module name (e.g. libil2cpp.so): ")
+func pointerResolve(c *cmd) {
+	label := c.prompt("Module name (e.g. libil2cpp.so): ")
 	if label == "" {
-		fmt.Println("Module name required")
+		c.println("Module name required")
 		return
 	}
 	var baseOffset uintptr
-	if s := Prompt("Base offset (hex, e.g. 0x1234): "); s != "" {
+	if s := c.prompt("Base offset (hex, e.g. 0x1234): "); s != "" {
 		v, err := strconv.ParseUint(strings.TrimPrefix(s, "0x"), 16, 64)
 		if err != nil {
-			fmt.Println("Invalid base offset")
+			c.println("Invalid base offset")
 			return
 		}
 		baseOffset = uintptr(v)
 	}
-	offsetsStr := Prompt("Offsets (comma-separated hex, e.g. 0x10,0x20,0x8): ")
+	offsetsStr := c.prompt("Offsets (comma-separated hex, e.g. 0x10,0x20,0x8): ")
 	if offsetsStr == "" {
-		fmt.Println("Offsets required")
+		c.println("Offsets required")
 		return
 	}
 	offsets, err := parseOffsetList(offsetsStr)
 	if err != nil {
-		fmt.Println(err)
+		c.println(err)
 		return
 	}
 	chain := pointer.Chain{
@@ -82,12 +73,12 @@ func PointerResolve(st *app.State) {
 		BaseOffset: baseOffset,
 		Offsets:    offsets,
 	}
-	resolved, err := pointer.ResolveChain(target.Driver, target.PID, chain)
+	resolved, err := pointer.ResolveChain(c.Driver, c.PID, chain)
 	if err != nil {
-		fmt.Printf("Resolve failed: %v\n", err)
+		c.printf("Resolve failed: %v\n", err)
 		return
 	}
-	fmt.Printf("Resolved address: 0x%x\n", resolved)
+	c.printf("Resolved address: 0x%x\n", resolved)
 }
 
 func parseOffsetList(s string) ([]int64, error) {

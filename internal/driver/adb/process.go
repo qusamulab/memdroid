@@ -31,22 +31,6 @@ func (a *ADB) ListProcesses() ([]driver.ProcessInfo, error) {
 	return procs, nil
 }
 
-// FindProcessByName returns the PIDs of all processes whose name contains substr.
-func (a *ADB) FindProcessByName(substr string) ([]driver.ProcessInfo, error) {
-	all, err := a.ListProcesses()
-	if err != nil {
-		return nil, err
-	}
-	var out []driver.ProcessInfo
-	lower := strings.ToLower(substr)
-	for _, p := range all {
-		if strings.Contains(strings.ToLower(p.Name), lower) {
-			out = append(out, p)
-		}
-	}
-	return out, nil
-}
-
 // signal sends a POSIX signal to pid via "kill -<sig> <pid>" as root.
 func (a *ADB) signal(pid int, sig string) error {
 	if pid <= 0 {

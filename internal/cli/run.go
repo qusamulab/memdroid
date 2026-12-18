@@ -1,50 +1,61 @@
+// Package cli implements the interactive terminal interface.
 package cli
 
 import (
-	"fmt"
+	"bufio"
+	"io"
+	"sync"
 
 	"memdroid/internal/app"
-	"memdroid/internal/driver/adb"
+	"memdroid/internal/driver"
 )
 
-// exitKey leaves the menu loop. It is handled by Run rather than the menu table
-// because it is the one action that ends the program.
 const exitKey = "0"
 
-// Run drives the interactive menu loop until the user selects Exit, then
-// releases the target process.
-func Run(st *app.State, d *adb.ADB, serverURL string) {
-	defer shutdown(st)
-	for {
-		PrintMenu(st, d, serverURL)
-		choice := Prompt("")
-		if stdinClosed.Load() {
+// Console owns the input buffer for device selection and subsequent commands.
+type Console struct {
+	st      *app.State
+	devices driver.DeviceManager
+	in      *bufio.Reader
+	eof     bool
+	outMu   sync.Mutex
+	out     io.Writer
+}
+
+func New(st *app.State, devices driver.DeviceManager, in io.Reader, out io.Writer) *Console {
+	return &Console{st: st, devices: devices, in: bufio.NewReader(in), out: out}
+}
+
+// Run drives the menu until exit or EOF, then releases the attached processes.
+func (c *Console) Run(serverURL string) {
+	unsubscribe := c.listen()
+	defer unsubscribe()
+	defer c.shutdown()
+	for !c.eof {
+		c.printMenu(serverURL)
+		choice := c.prompt("")
+		if c.eof || choice == exitKey {
 			return
 		}
-		if !dispatch(st, d, choice) {
-			return
-		}
+		c.dispatch(choice)
 	}
 }
 
-// dispatch handles a single menu choice. Returns false when the user chose Exit.
-func dispatch(st *app.State, d *adb.ADB, choice string) bool {
-	if choice == exitKey {
-		return false
-	}
+func (c *Console) dispatch(choice string) {
 	fn, ok := actions[choice]
 	if !ok {
-		fmt.Println("Invalid choice")
-		return true
+		c.println("Invalid choice")
+		return
 	}
-	fn(newCmd(st, d))
-	return true
+	// Commands that need a live target are guarded by the menu. The zero
+	// target still permits device selection and other detached actions.
+	target, _ := c.st.Capture()
+	fn(&cmd{Console: c, Target: target})
 }
 
-// shutdown releases every resource held on the device before exiting.
-func shutdown(st *app.State) {
-	if err := st.Close(); err != nil {
-		fmt.Printf("Shutdown: %v\n", err)
+func (c *Console) shutdown() {
+	if err := c.st.Close(); err != nil {
+		c.printf("Shutdown: %v\n", err)
 	}
-	fmt.Println("Bye!")
+	c.println("Bye!")
 }

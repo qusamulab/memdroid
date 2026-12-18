@@ -24,14 +24,14 @@ func (s *State) Load(path string) (int, error) {
 		return 0, err
 	}
 	s.mu.RLock()
-	pid, target, identity := s.pid, s.target, s.identities[s.pid]
+	pid, target, identity := s.pid, s.target, s.attached[s.pid].identity
 	s.mu.RUnlock()
 	count := 0
 	if loaded != nil {
 		if pid == 0 || target == nil || loaded.PID() != pid || loaded.Identity() == "" || loaded.Identity() != identity {
 			return 0, fmt.Errorf("saved candidates do not match the attached process; attach the original process or start a new search")
 		}
-		if d, ok := s.drv.(interface{ ProcessIdentity(int) (string, error) }); ok {
+		if d, ok := s.drv.(processIdentifier); ok {
 			current, err := d.ProcessIdentity(pid)
 			if err != nil {
 				return 0, err

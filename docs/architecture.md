@@ -4,7 +4,7 @@
 
 ```
 ./memdroid
-  ├── CLI (main goroutine)           — interactive menu
+  ├── CLI (cli.Console)              — interactive menu
   ├── HTTP server (:8080)            — Web UI + REST API + WebSocket
   └── app.State (shared, mutex)
         └── driver.Driver            — ADB backend
@@ -18,50 +18,55 @@
 
 ```text
 cmd/memdroid/
-└── main.go                 # Flags, ADB selection, CLI + HTTP startup
+└── main.go                 # Flags, dependency wiring, startup and shutdown
 internal/
 ├── app/
 │   ├── state.go            # Shared state and subsystem construction
 │   ├── process.go          # Attach/switch/detach/close shared by CLI/API
 │   ├── capture.go          # Coherent operation targets
 │   ├── target.go           # Revocable, process-bound driver access
-│   ├── session.go          # Search session and active value type
+│   ├── session.go          # Session creation, value type and display status
 │   ├── persistence.go      # Save/load and live-driver rebinding
 │   └── snapshots.go        # Bounded region snapshot storage
 ├── cli/
-│   ├── run.go              # Interactive loop and shutdown
+│   ├── run.go              # Console construction, menu loop and shutdown
 │   ├── command.go          # Action context and precondition guards
 │   ├── menu.go             # One menu table for rendering and dispatch
-│   ├── prompt.go           # Input parsing
-│   ├── output.go           # Shared terminal output
-│   └── *.go                # Device, process, search, memory, pointer,
-│                           # alert, bookmark and session actions
+│   ├── prompt.go           # Console input, choices and defaults
+│   ├── output.go           # Terminal output and event listeners
+│   ├── regions.go          # Maps, dumps and snapshot comparisons
+│   ├── memory.go           # Value edits and undo
+│   └── *.go                # Other actions grouped by feature
 ├── driver/
-│   ├── driver.go           # Device/process/memory interface and region types
-│   ├── adb/                # Android Debug Bridge implementation
+│   ├── driver.go           # DeviceManager, Driver and region types
+│   ├── adb/                # Transport, device selection, process, maps and memory
 │   └── drivertest/         # In-memory driver for device-free tests
 ├── server/
 │   ├── server.go           # HTTP lifecycle and watch event wiring
 │   ├── routes.go           # API route table and method restrictions
 │   ├── middleware.go       # Authentication, body limits and origin checks
 │   ├── urls.go             # Listen address and browser URL helpers
-│   ├── handler.go          # Request/response validation helpers
+│   ├── handler.go          # Dependencies and attachment/session guards
+│   ├── request.go          # JSON decoding and shared validation
+│   ├── response.go         # JSON responses, errors and address formatting
 │   ├── paths.go            # API file-path confinement
 │   ├── handlers_*.go       # One resource per file, with adjacent tests
 │   └── wswatch/            # Per-server WebSocket broadcast hub
 ├── webui/
-│   ├── webui.go            # Embedded HTTP assets; no frontend build step
-│   ├── static/
-│   │   ├── index.html      # Semantic markup and declarative actions
-│   │   ├── styles.css      # Theme, components and responsive layout
-│   │   └── js/
-│   │       ├── app.js      # Action registration, navigation and startup
-│   │       ├── api.js      # JSON transport and connection/auth errors
-│   │       ├── ui.js       # Action dispatch, loading states and feedback
-│   │       ├── status.js   # Shared status and non-overlapping polling
-│   │       ├── watch.js    # Live event rendering and reconnection
-│   │       └── *.js        # Feature modules: device, process, search,
-│   │                       # candidates, memory, pointer, maps, bookmarks, session
+│   ├── webui.go            # Assemble and serve embedded assets
+│   ├── templates/
+│   │   ├── index.html      # Page layout and navigation
+│   │   └── panels/         # One template per workspace panel
+│   ├── styles/             # Base, layout, components, activity, responsive
+│   ├── static/js/
+│   │   ├── app.js          # Startup and polling
+│   │   ├── registry.js     # Action names and panel loaders
+│   │   ├── actions.js      # Event delegation, availability and busy states
+│   │   ├── api.js          # JSON transport and connection errors
+│   │   ├── ui.js           # Navigation, escaping, tables and feedback
+│   │   ├── status.js       # Shared status and request coalescing
+│   │   ├── watch.js        # Live event rendering and reconnection
+│   │   └── *.js            # Feature modules
 │   └── tests/              # Browser-helper tests using Node's test runner
 ├── memory/
 │   ├── search/             # Typed, pattern and string scans; candidate filtering
@@ -74,19 +79,20 @@ internal/
 
 ## CLI and Application Boundaries
 
-`cmd/memdroid/main.go` is the composition root. It configures the ADB driver,
-shared state and HTTP server, then runs the CLI. The displayed server URL is
-passed to the CLI explicitly instead of stored in a package variable.
+`cmd/memdroid/main.go` creates one ADB instance, a shared `app.State`, a
+`cli.Console` and an HTTP server. It passes the server URL to the console
+and waits for termination signals, CLI exit or server shutdown.
 
-The CLI's `menu.go` holds each key, label and action together. `command.go`
-resolves fresh state for each action and applies attached/session guards.
-Feature handlers live beside related commands rather than in the menu loop.
+Each console has its own input buffer and output writer. Device selection and
+the menu share that buffer, including any lines already read ahead. The menu
+table holds each key, label and action together. Dispatch captures the target
+once, before prompting. The guards in `command.go` check that same target.
 
 Both CLI and API call `app.State.Attach`, `SwitchProcess`, `Detach`, `Save` and
 `Load`. Process transitions are serialized independently of the state read
 lock, keeping slow device I/O from blocking status reads. `State.Capture` returns
 one PID/type/session/driver snapshot. Each attachment has a cancellable driver
-lease; transitions revoke the old lease and join I/O and background tasks.
+lease. Transitions revoke the old lease and join I/O and background tasks.
 Switching the active process also clears its undo history and region snapshots.
 
 `State.Close` rejects new attachments and resumes every attached PID. Failed
@@ -96,14 +102,18 @@ process start time before either bookmarks or candidates are published.
 
 ## Web UI Boundaries
 
-`webui` owns the embedded browser assets; `server` owns HTTP routing and API
-behavior. All assets still ship in a single Go binary. Native ES modules keep
-feature state private without a JavaScript framework or bundler.
+At server startup, `webui.Handler` renders `templates/index.html` with its
+panel templates and combines the CSS files in cascade order. The browser
+still receives one HTML page at `/` and one stylesheet at `/styles.css`.
+Only the JavaScript modules are served directly from `static/`. Everything
+ships in one binary without a separate frontend build.
 
-Markup uses `data-click`, `data-change`, `data-input` and `data-enter` actions.
-`app.js` binds those names to module exports; `ui.js` handles event delegation,
-loading states and notifications. Dynamic row arguments are escaped JSON data,
-so process names, bookmark values and addresses never become executable code.
+The CLI, API and value type dropdown use `search.ValueTypeNames()`.
+`status.js` publishes a single status snapshot to panel loaders and controls.
+`registry.js` lists the actions available to `data-click`, `data-change`,
+`data-input` and `data-enter`. The event handlers in `actions.js` apply the
+same availability rules to buttons and keyboard shortcuts. Dynamic row
+arguments are escaped JSON data.
 
 The setup strip links device selection, process attachment and searching.
 Status controls operation availability, value types are persisted through the
@@ -116,41 +126,25 @@ to finish, and the watch socket reconnects with bounded backoff.
 
 ```
 cmd/memdroid
- ├── app.State
- ├── cli
- ├── driver/adb              (no internal deps — exec.Command("adb", ...) only)
- ├── server                  → app, driver, driver/adb, memory/*, server/wswatch, webui
- ├── memory/search           → driver
- ├── memory/pointer          → driver
- ├── memory/modify           → driver, memory/search, poller
- ├── memory/watch            → driver, memory/search, poller
- └── memory/store            → driver, memory/search
-```
+ ├── driver/adb  → driver
+ ├── app         → driver, memory/{modify,search,store,watch}
+ ├── cli         → app, driver, memory/*
+ └── server      → app, driver, memory/*, server/wswatch, webui
 
-No circular imports.
+memory/search, memory/pointer → driver
+memory/modify, memory/watch   → driver, memory/search, poller
+memory/store                  → driver, memory/search
+```
 
 ## Key Design Decisions
 
-### Driver Interface
+### Driver Interfaces
 
-All device I/O is behind `driver.Driver`. Higher-level packages (search, modify, etc.)
-never call `adb` directly. This decouples the logic from the transport and makes it
-straightforward to add a local ptrace backend in the future.
-
-```go
-type Driver interface {
-    ListProcesses() ([]ProcessInfo, error)
-    Attach(pid int) error
-    Detach(pid int) error
-    Peek(pid int, addr uintptr, size int) ([]byte, error)
-    Poke(pid int, addr uintptr, data []byte) error
-    ReadMaps(pid int) ([]Region, error)
-    ReadMapsFiltered(pid int, filter RegionFilter, ...) ([]Region, error)
-    ReadBytes(pid int, addr uintptr, n int) ([]byte, error)
-    ReadRegion(pid int, addr uintptr, size int) ([]byte, error)
-    ...
-}
-```
+`driver.DeviceManager` provides device listing, selection and Wi-Fi connections.
+`driver.Driver` handles process and memory operations. Both the ADB implementation
+and the in-memory test driver satisfy these interfaces. The CLI and HTTP server
+share the same device manager. Name filtering lives in `app.State` and uses
+the process list from the driver.
 
 ### ADB Memory Access
 
@@ -174,18 +168,19 @@ Both the CLI goroutine and all HTTP handler goroutines read/write through it.
 State.GetDriver()     → revocable driver for the active target
 State.GetSession()    → current search session (nil if not attached)
 State.GetPID()        → attached PID (0 if none)
-State.NewSession(pid) → replace the session with a fresh one
-State.EnsureSession() → creates session if nil
+State.Status()        → PID, type, candidate count and truncation for display
 State.Attach(pid, n)  → attach, activate and create a fresh session
 State.SwitchProcess(p)→ validate and activate an attached process
 State.Detach()        → unfreeze/unwatch, detach, promote the next process
 State.Save/Load(path) → persist and validate against the live process identity
-State.Capture()      → coherent PID/type/session/driver snapshot
-State.Close()        → cancel work and resume every attached process
+State.Capture()       → coherent PID/type/session/driver snapshot
+State.Close()         → cancel work and resume every attached process
 ```
 
-`State.Detach()` exists because the CLI and the API both need exactly that
-sequence; keeping it in one place stops the two paths from drifting.
+`State.Status()` reads the PID and session summary together without creating
+a session. `State.Capture()` supplies a live operation target and creates the
+session if a bookmark-only load cleared it. The process name and identity
+share one entry per PID. Only lifecycle operations change the active PID.
 
 ### Value Type Ownership
 
@@ -200,6 +195,11 @@ width. Storing the type in two places let them disagree: setting the type over
 the API updated `State` while the session kept scanning at the old width.
 
 ### Search Session
+
+In `internal/memory/search`, `session.go` owns the session fields and summary,
+`operation.go` handles cancellation and revision checks, and `candidates.go`
+provides snapshots and sorted pages. Each search entry point lives with its
+matching implementation in `search.go`, `pattern.go` or `string.go`.
 
 `Session` holds `map[uintptr][]byte` (address → last-seen value bytes). All
 fields are unexported and mutex-guarded; long scans do their I/O without
@@ -217,7 +217,7 @@ Session.Reset()                      → clear all candidates
 ```
 
 `Page` exists so the API can serve `/api/search/candidates` without deep-copying
-a multi-million-entry candidate map on every request.
+the entire candidate map on every request.
 
 ### Pointer Scan Algorithm
 

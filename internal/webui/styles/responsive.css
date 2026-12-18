@@ -1,0 +1,137 @@
+@media (max-width: 1100px) {
+  .grid2 {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .connection-state {
+    display: none;
+  }
+  #topbar {
+    gap: 12px;
+    padding: 12px 20px;
+  }
+}
+@media (max-width: 720px) {
+  #topbar {
+    min-height: 68px;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 16px;
+  }
+  .logo {
+    min-width: auto;
+    font-size: 19px;
+    padding-right: 8px;
+  }
+  .logo small {
+    display: none;
+  }
+  #statusbar {
+    gap: 4px;
+    justify-content: flex-end;
+    flex: 1;
+  }
+  .badge {
+    font-size: 9px;
+    padding: 3px 6px;
+  }
+  #layout {
+    flex-direction: column;
+  }
+  aside {
+    width: 100%;
+    display: flex;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 6px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  aside nav {
+    display: flex;
+  }
+  .nav-group {
+    display: none;
+  }
+  nav button {
+    width: auto;
+    margin: 0 2px;
+    white-space: nowrap;
+    padding: 10px;
+    font-size: 12px;
+    min-height: 44px;
+  }
+  nav .icon {
+    display: none;
+  }
+  #workflow {
+    gap: 5px;
+    padding: 12px 14px;
+  }
+  #workflow button {
+    grid-template-columns: 22px 1fr;
+    gap: 0 6px;
+    font-size: 10px;
+  }
+  .step-number {
+    width: 22px;
+    height: 22px;
+    font-size: 10px;
+  }
+  .step-detail,
+  .step-divider {
+    display: none;
+  }
+  #content {
+    padding: 20px 14px;
+  }
+  .page-heading {
+    margin-bottom: 22px;
+  }
+  .page-title {
+    font-size: 22px;
+  }
+  .card {
+    padding: 16px;
+    border-radius: 9px;
+  }
+  .row {
+    gap: 8px;
+  }
+  .btn {
+    min-height: 44px;
+  }
+  .btn.sm {
+    min-height: 36px;
+  }
+  input,
+  select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .activity-header {
+    padding: 7px 14px;
+  }
+  #log {
+    height: 52px;
+    padding: 0 14px 6px;
+  }
+  #notifications {
+    right: 14px;
+    bottom: 96px;
+  }
+  .notice {
+    padding: 10px 14px;
+  }
+  .result-summary {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}

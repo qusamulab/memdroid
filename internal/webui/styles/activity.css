@@ -1,0 +1,127 @@
+.activity-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 24px;
+  border-top: 1px solid var(--border);
+  background: var(--bg2);
+  font-size: 10px;
+  color: var(--text2);
+  flex-shrink: 0;
+}
+#activity-state {
+  color: var(--text3);
+  font-family: var(--font);
+}
+#activity-state.working {
+  color: var(--yellow);
+}
+.text-button {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--text2);
+  font-size: 11px;
+}
+#log {
+  background: var(--bg2);
+  padding: 4px 24px 8px;
+  height: 82px;
+  overflow-y: auto;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column-reverse;
+}
+.log-line {
+  font: 10px/1.9 var(--font);
+  overflow-wrap: anywhere;
+}
+.log-line.ok {
+  color: var(--text2);
+}
+.log-line.err {
+  color: var(--red);
+}
+.log-line .ts {
+  color: var(--text3);
+  margin-right: 10px;
+}
+#notifications {
+  position: fixed;
+  bottom: 128px;
+  right: 24px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
+}
+.toast {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  background: #1b3431;
+  border: 1px solid #40776a;
+  border-radius: 9px;
+  box-shadow: 0 8px 30px #0005;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.toast.err {
+  background: var(--red-dim);
+  border-color: #81525b;
+}
+.toast span {
+  flex: 1;
+}
+.toast button {
+  background: none;
+  border: 0;
+  color: var(--text2);
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px;
+}
+#watch-log {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  height: 320px;
+  overflow-y: auto;
+  font: 11px/1.8 var(--font);
+  display: flex;
+  flex-direction: column-reverse;
+}
+.watch-event {
+  padding: 3px 0;
+  color: var(--blue);
+  overflow-wrap: anywhere;
+}
+.wts {
+  color: var(--text3);
+  margin-right: 10px;
+}
+.waddr {
+  color: var(--purple);
+  margin-right: 8px;
+}
+.wprev {
+  color: var(--text2);
+}
+.warrow {
+  color: var(--text3);
+  margin: 0 6px;
+}
+.wcur {
+  color: var(--green);
+}
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border2);
+  border-radius: 4px;
+}

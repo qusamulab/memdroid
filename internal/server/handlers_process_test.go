@@ -5,29 +5,6 @@ import (
 	"testing"
 )
 
-func TestMapsList(t *testing.T) {
-	e := newEnv(t, Config{})
-	e.attach()
-
-	got := e.arr(http.MethodGet, "/api/maps", "", http.StatusOK)
-	if len(got) != 1 {
-		t.Fatalf("maps = %d, want 1", len(got))
-	}
-	m := object(t, got[0])
-	if start := str(t, m, "start"); start != "0x1000" {
-		t.Errorf("start = %q, want %q", start, "0x1000")
-	}
-	if end := str(t, m, "end"); end != "0x1400" {
-		t.Errorf("end = %q, want %q", end, "0x1400")
-	}
-	if size := num(t, m, "size"); size != heapSize {
-		t.Errorf("size = %v, want %d", size, heapSize)
-	}
-	if name := str(t, m, "name"); name != "[heap]" {
-		t.Errorf("name = %q, want %q", name, "[heap]")
-	}
-}
-
 func TestProcessAttachSwitchDetach(t *testing.T) {
 	e := newEnv(t, Config{})
 
@@ -91,6 +68,22 @@ func TestProcessStopContinue(t *testing.T) {
 	for _, path := range []string{"/api/process/stop", "/api/process/continue"} {
 		if !boolean(t, e.obj(http.MethodPost, path, "", http.StatusOK), "ok") {
 			t.Errorf("%s: ok = false", path)
+		}
+	}
+}
+
+func TestProcessSearchUsesListedProcesses(t *testing.T) {
+	e := newEnv(t, Config{})
+	for _, tc := range []struct {
+		name  string
+		count int
+	}{{"EXamPle", 1}, {"missing", 0}} {
+		got := e.arr(http.MethodPost, "/api/process/search", `{"name":"`+tc.name+`"}`, http.StatusOK)
+		if len(got) != tc.count {
+			t.Fatalf("search for %q = %v", tc.name, got)
+		}
+		if tc.count == 1 && str(t, object(t, got[0]), "name") != "com.example.fake" {
+			t.Errorf("unexpected match %v", got[0])
 		}
 	}
 }

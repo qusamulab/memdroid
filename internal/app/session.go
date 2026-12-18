@@ -1,21 +1,12 @@
 package app
 
-import (
-	"memdroid/internal/memory/search"
-)
-
-// --- ValueType ---
+import "memdroid/internal/memory/search"
 
 // GetValueType returns the active value type. Once a search session exists the
 // session owns the type, so that a scan and the formatting of its results can
 // never disagree about the byte width.
 func (s *State) GetValueType() search.ValueType {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.session != nil {
-		return s.session.Type()
-	}
-	return s.valueType
+	return s.Status().ValueType
 }
 
 // SetValueType changes the active value type, propagating it to the live
@@ -30,57 +21,32 @@ func (s *State) SetValueType(vt search.ValueType) {
 	}
 }
 
-// --- Session ---
-
 func (s *State) GetSession() *search.Session {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.session
 }
 
-func (s *State) SetSession(sess *search.Session) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.session != nil && s.session != sess {
-		s.session.Invalidate()
-	}
-	s.session = sess
-	if sess != nil {
-		// The session becomes the owner of the type; keep the fallback in sync
-		// so it is correct again once the session is cleared.
-		s.valueType = sess.Type()
-	}
+// newSessionLocked binds a fresh session to the active attachment. The caller
+// holds s.mu and has already invalidated any previous session.
+func (s *State) newSessionLocked() {
+	s.session = search.NewSession(s.pid, s.valueType, s.target)
+	s.session.SetIdentity(s.attached[s.pid].identity)
 }
 
-// NewSession replaces the session with a fresh one for pid at the current
-// value type.
-func (s *State) NewSession(pid int) *search.Session {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// Status is the read-only portion of the active target shared by both UIs.
+type Status struct {
+	PID int
+	search.Summary
+}
+
+// Status does not create a session or perform device I/O.
+func (s *State) Status() Status {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	summary := search.Summary{ValueType: s.valueType}
 	if s.session != nil {
-		s.session.Invalidate()
+		summary = s.session.Summary()
 	}
-	drv := s.drv
-	if s.target != nil {
-		drv = s.target
-	}
-	s.session = search.NewSession(pid, s.valueType, drv)
-	s.session.SetIdentity(s.identities[pid])
-	return s.session
-}
-
-// EnsureSession returns the active session, creating one for the current PID
-// and value type if none exists.
-func (s *State) EnsureSession() *search.Session {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.session == nil {
-		drv := s.drv
-		if s.target != nil {
-			drv = s.target
-		}
-		s.session = search.NewSession(s.pid, s.valueType, drv)
-		s.session.SetIdentity(s.identities[s.pid])
-	}
-	return s.session
+	return Status{PID: s.pid, Summary: summary}
 }

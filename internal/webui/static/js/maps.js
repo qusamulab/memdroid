@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { log, escHtml, actionArgs, tableMessage } from "./ui.js";
+import { escHtml, actionArgs, tableMessage } from "./ui.js";
 
 let allMaps = [];
 export async function loadMaps() {
@@ -14,7 +14,7 @@ export async function loadMaps() {
 function renderMaps(list) {
   const tb = document.getElementById("maps-table");
   if (!list.length) {
-    tb.innerHTML = '<tr><td class="empty" colspan="5">—</td></tr>';
+    tableMessage("maps-table", 5, "—");
     return;
   }
   tb.innerHTML = list

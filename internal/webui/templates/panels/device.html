@@ -1,0 +1,62 @@
+<section class="panel active" id="panel-device" aria-label="Device">
+  <div class="page-heading">
+    <div class="eyebrow">CONNECTION</div>
+    <h1>Start with your device.</h1>
+    <p>
+      Connect an Android device with root access and USB debugging,
+      then choose a process to inspect.
+    </p>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <div class="card-title">Connected devices</div>
+      <p class="help">
+        Authorize USB debugging on your device, then refresh this
+        list.
+      </p>
+      <div class="row">
+        <button class="btn" data-click="loadDevices">
+          ↺ Refresh
+        </button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Serial</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="device-table">
+            <tr>
+              <td class="empty" colspan="2">Checking for devices…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Wi-Fi ADB</div>
+      <p class="help">
+        Use the IP address and ADB port configured on your device.
+      </p>
+      <div class="row">
+        <label class="field"
+          ><span>Device address</span
+          ><input
+            id="wifi-addr"
+            data-enter="connectWifi"
+            placeholder="192.168.1.5:5555"
+        /></label>
+      </div>
+      <div class="row">
+        <button class="btn primary" data-click="connectWifi">
+          Connect
+        </button>
+        <button class="btn danger" data-click="disconnectWifi">
+          Disconnect
+        </button>
+      </div>
+    </div>
+  </div>
+</section>

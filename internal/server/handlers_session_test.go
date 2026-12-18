@@ -126,3 +126,13 @@ func TestSessionLoadMissingFile(t *testing.T) {
 		t.Errorf("error = %q, want it to name the operation", msg)
 	}
 }
+
+func TestOptionalSessionBodyStillRejectsMalformedJSON(t *testing.T) {
+	e := newEnv(t, Config{FileRoot: t.TempDir()})
+	for _, path := range []string{"/api/session/save", "/api/session/load"} {
+		msg := e.errMsg(http.MethodPost, path, `{"path":`, http.StatusBadRequest)
+		if !strings.HasPrefix(msg, "invalid JSON body") {
+			t.Errorf("%s: unexpected error %q", path, msg)
+		}
+	}
+}

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>memdroid</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <!-- ── Top bar ── -->
+    <div id="topbar">
+      <div class="logo">
+        mem<span>droid</span><small>MEMORY WORKSPACE</small>
+      </div>
+      <span id="connection-state" class="connection-state" role="status"
+        >Connecting…</span
+      >
+      <div id="statusbar">
+        <span class="badge off" id="sb-device"
+          ><span class="dot"></span>No device</span
+        >
+        <span class="badge off" id="sb-attach"
+          ><span class="dot"></span>Not attached</span
+        >
+        <span class="badge info" id="sb-type">int32</span>
+        <span class="badge info" id="sb-candidates">0 candidates</span>
+        <span class="badge warn" id="sb-frozen" style="display: none"></span>
+        <span class="badge info" id="sb-undo" style="display: none"></span>
+      </div>
+    </div>
+
+    <div id="layout">
+      <!-- ── Sidebar ── -->
+      <aside>
+        <div class="nav-group">Connection</div>
+        <nav aria-label="Workspace sections">
+          <button type="button" class="active" data-panel="device">
+            <span class="icon">📱</span>Device
+          </button>
+          <button type="button" data-panel="process">
+            <span class="icon">⚙️</span>Process
+          </button>
+        </nav>
+        <div class="nav-group">Memory</div>
+        <nav>
+          <button type="button" data-panel="search">
+            <span class="icon">🔍</span>Search
+          </button>
+          <button type="button" data-panel="candidates">
+            <span class="icon">📋</span>Candidates
+          </button>
+          <button type="button" data-panel="memory">
+            <span class="icon">✏️</span>Modify
+          </button>
+          <button type="button" data-panel="pointer">
+            <span class="icon">🔗</span>Pointer Scan
+          </button>
+        </nav>
+        <div class="nav-group">Tools</div>
+        <nav>
+          <button type="button" data-panel="hex">
+            <span class="icon">🔢</span>Hex Viewer
+          </button>
+          <button type="button" data-panel="maps">
+            <span class="icon">🗺️</span>Maps
+          </button>
+          <button type="button" data-panel="watch">
+            <span class="icon">👁️</span>Watch
+          </button>
+          <button type="button" data-panel="bookmarks">
+            <span class="icon">🔖</span>Bookmarks
+          </button>
+          <button type="button" data-panel="session">
+            <span class="icon">💾</span>Session
+          </button>
+        </nav>
+      </aside>
+
+      <!-- ── Main ── -->
+      <main id="main">
+        <div id="workflow" aria-label="Setup progress">
+          <button type="button" data-panel="device" id="step-device">
+            <span class="step-number">1</span><span>Connect device</span
+            ><span class="step-detail" id="step-device-detail"
+              >Select an ADB target</span
+            >
+          </button>
+          <span class="step-divider" aria-hidden="true">→</span>
+          <button type="button" data-panel="process" id="step-process">
+            <span class="step-number">2</span><span>Attach process</span
+            ><span class="step-detail" id="step-process-detail"
+              >Choose a running app</span
+            >
+          </button>
+          <span class="step-divider" aria-hidden="true">→</span>
+          <button type="button" data-panel="search" id="step-search">
+            <span class="step-number">3</span><span>Search memory</span
+            ><span class="step-detail" id="step-search-detail"
+              >Find and refine values</span
+            >
+          </button>
+        </div>
+        <div id="connection-alert" class="notice" role="status" hidden></div>
+        <div id="content" tabindex="-1">
+          {{template "device.html" .}}
+          {{template "process.html" .}}
+          {{template "search.html" .}}
+          {{template "candidates.html" .}}
+          {{template "memory.html" .}}
+          {{template "pointer.html" .}}
+          {{template "hex.html" .}}
+          {{template "maps.html" .}}
+          {{template "watch.html" .}}
+          {{template "bookmarks.html" .}}
+          {{template "session.html" .}}
+        </div>
+        <!-- #content -->
+
+        <!-- ── Log bar ── -->
+        <div class="activity-header">
+          <span>Activity</span
+          ><span id="activity-state" role="status">Ready</span
+          ><button type="button" class="text-button" data-click="clearLog">
+            Clear
+          </button>
+        </div>
+        <div id="log" role="log" aria-label="Activity history"></div>
+        <div id="notifications" aria-live="polite" aria-atomic="false"></div>
+      </main>
+      <!-- #main -->
+    </div>
+    <!-- #layout -->
+
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

@@ -9,7 +9,7 @@ export async function loadBookmarks() {
     return;
   }
   if (!list.length) {
-    tb.innerHTML = '<tr><td class="empty" colspan="6">No bookmarks</td></tr>';
+    tableMessage("bm-table", 6, "No bookmarks");
     return;
   }
   tb.innerHTML = list

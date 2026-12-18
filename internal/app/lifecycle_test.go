@@ -23,6 +23,7 @@ func TestAttachRejectsNonpositivePID(t *testing.T) {
 		}
 	}
 }
+
 func TestCloseResumesAllAndRejectsLateOperations(t *testing.T) {
 	s, d := newTestState()
 	for _, pid := range []int{1, 2} {
@@ -52,13 +53,16 @@ func TestCloseResumesAllAndRejectsLateOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
 func TestSwitchRevokesOldHandlesAndResources(t *testing.T) {
 	s, _ := newTestState()
 	if err := s.Attach(1, "first"); err != nil {
 		t.Fatal(err)
 	}
-	old, _ := s.Capture()
-	s.SetSnapshot(0x1000, []byte{1})
+	old := mustCapture(t, s)
+	if err := s.SetSnapshotFor(old, 0x1000, []byte{1}); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.UndoStack.WithUndo(old.Driver, 1, 0x1000, []byte{3}); err != nil {
 		t.Fatal(err)
 	}
@@ -68,13 +72,19 @@ func TestSwitchRevokesOldHandlesAndResources(t *testing.T) {
 	if err := old.Driver.Poke(1, 0x1000, []byte{9}); err == nil {
 		t.Fatal("stale driver wrote after switch")
 	}
-	if s.UndoStack.Depth() != 0 || s.GetSnapshot(0x1000) != nil {
+	current := mustCapture(t, s)
+	data, err := s.SnapshotFor(current, 0x1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.UndoStack.Depth() != 0 || data != nil {
 		t.Fatal("old process resources survived switch")
 	}
 	if err := s.SetSnapshotFor(old, 0x1000, []byte{5}); err == nil {
 		t.Fatal("old snapshot committed after switch")
 	}
 }
+
 func TestLoadRejectsWrongProcessWithoutPartialPublication(t *testing.T) {
 	s, d := newTestState()
 	if err := s.Attach(1, "first"); err != nil {
@@ -114,6 +124,7 @@ func (d *failedDetachDriver) Detach(pid int) error {
 	}
 	return d.Fake.Detach(pid)
 }
+
 func TestCloseRetainsFailedDetachForRetry(t *testing.T) {
 	d := &failedDetachDriver{Fake: drivertest.New(), fail: true}
 	s := NewState(d)
@@ -144,10 +155,12 @@ func (d *blockedFreezeDriver) Poke(pid int, addr uintptr, b []byte) error {
 	close(d.finished)
 	return err
 }
+
 func (d *blockedFreezeDriver) Detach(pid int) error {
 	close(d.detached)
 	return d.Fake.Detach(pid)
 }
+
 func TestDetachWaitsForInFlightFreeze(t *testing.T) {
 	d := &blockedFreezeDriver{Fake: drivertest.New(drivertest.Region{Start: 0x1000, Data: []byte{1}}), started: make(chan struct{}), release: make(chan struct{}), finished: make(chan struct{}), detached: make(chan struct{})}
 	s := NewState(d)
@@ -184,6 +197,7 @@ type identityDriver struct {
 }
 
 func (d *identityDriver) ProcessIdentity(int) (string, error) { return d.identity, nil }
+
 func TestLoadRejectsPIDReuseAndDeviceChanges(t *testing.T) {
 	d := &identityDriver{Fake: drivertest.New(), identity: "device-A:boot:1:100"}
 	s := NewState(d)

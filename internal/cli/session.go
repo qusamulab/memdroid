@@ -1,34 +1,21 @@
 package cli
 
-import (
-	"fmt"
+import "memdroid/internal/memory/store"
 
-	"memdroid/internal/app"
-	"memdroid/internal/memory/store"
-)
-
-func saveSession(st *app.State) {
-	path := promptPath("Save file")
-	if err := st.Save(path); err != nil {
-		fmt.Printf("Save failed: %v\n", err)
+func saveSession(c *cmd) {
+	path := c.promptDefault("Save file", store.DefaultStateFile)
+	if err := c.st.Save(path); err != nil {
+		c.printf("Save failed: %v\n", err)
 		return
 	}
-	fmt.Printf("Saved to %s\n", path)
+	c.printf("Saved to %s\n", path)
 }
 
-func loadSession(st *app.State) {
-	path := promptPath("Load file")
-	if _, err := st.Load(path); err != nil {
-		fmt.Printf("Load failed: %v\n", err)
+func loadSession(c *cmd) {
+	path := c.promptDefault("Load file", store.DefaultStateFile)
+	if _, err := c.st.Load(path); err != nil {
+		c.printf("Load failed: %v\n", err)
 		return
 	}
-	fmt.Printf("Loaded from %s\n", path)
-}
-
-func promptPath(label string) string {
-	path := Prompt(fmt.Sprintf("%s [default: %s]: ", label, store.DefaultStateFile))
-	if path == "" {
-		return store.DefaultStateFile
-	}
-	return path
+	c.printf("Loaded from %s\n", path)
 }

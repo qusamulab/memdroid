@@ -1,8 +1,6 @@
 package server
 
-import (
-	"net/http"
-)
+import "net/http"
 
 func (h *handler) memoryFreeze(w http.ResponseWriter, r *http.Request) {
 	target, ok := h.requireTarget(w)
@@ -10,18 +8,7 @@ func (h *handler) memoryFreeze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pid := target.PID
-	req, ok := decodeJSON[struct {
-		Addr  string `json:"addr"`
-		Value string `json:"value"`
-	}](w, r)
-	if !ok {
-		return
-	}
-	addr, ok := requireAddr(w, req.Addr)
-	if !ok {
-		return
-	}
-	val, ok := requireValue(w, req.Value, target.ValueType)
+	addr, val, ok := decodeAddressValue(w, r, target.ValueType)
 	if !ok {
 		return
 	}
@@ -65,21 +52,7 @@ func (h *handler) memoryFreezeAll(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *handler) memoryUnfreeze(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
-		Addr string `json:"addr"`
-	}](w, r)
-	if !ok {
-		return
-	}
-	addr, ok := requireAddr(w, req.Addr)
-	if !ok {
-		return
-	}
-	if err := h.state.Freezer.Unfreeze(addr); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeOK(w, nil)
+	removeAddress(w, r, h.state.Freezer.Unfreeze)
 }
 
 func (h *handler) memoryFrozen(w http.ResponseWriter, _ *http.Request) {

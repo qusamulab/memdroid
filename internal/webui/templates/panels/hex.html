@@ -1,0 +1,42 @@
+          <section class="panel" id="panel-hex" aria-label="Hex">
+            <h1 class="page-title"><span class="icon">🔢</span>Hex Viewer</h1>
+            <div class="card">
+              <div class="card-title">Read memory</div>
+              <div class="row">
+                <label class="field"
+                  ><span>Start address</span
+                  ><input
+                    id="hex-addr"
+                    data-enter="loadHexdump"
+                    data-requires="attached"
+                    placeholder="Address (0x…)"
+                /></label>
+                <label class="field" style="max-width: 120px"
+                  ><span>Size (bytes)</span
+                  ><input id="hex-size" placeholder="Size [256]"
+                /></label>
+                <button
+                  class="btn primary"
+                  data-click="loadHexdump"
+                  data-requires="attached"
+                >
+                  Load
+                </button>
+              </div>
+            </div>
+            <div class="card" style="padding: 12px">
+              <pre
+                id="hex-output"
+                style="
+                  font-size: 12px;
+                  line-height: 1.6;
+                  overflow-x: auto;
+                  color: var(--text);
+                  margin: 0;
+                  white-space: pre;
+                "
+              >
+Enter an address to preview memory in hex and ASCII.</pre
+              >
+            </div>
+          </section>

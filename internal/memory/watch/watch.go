@@ -11,6 +11,9 @@ import (
 	"memdroid/internal/poller"
 )
 
+// DefaultPollInterval is shared by watches and alerts in both frontends.
+const DefaultPollInterval = 500 * time.Millisecond
+
 // ChangeEvent is emitted when a watched value changes.
 type ChangeEvent struct {
 	Addr uintptr

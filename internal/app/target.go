@@ -32,10 +32,13 @@ func newTarget(d driver.Driver, pid int) *targetDriver {
 	}
 	return &targetDriver{Driver: bound, lease: &targetLease{pid: pid, ctx: ctx, cancel: cancel}, ctx: ctx}
 }
+
 func (d *targetDriver) Context() context.Context { return d.ctx }
+
 func (d *targetDriver) WithContext(ctx context.Context) driver.Driver {
 	return &targetDriver{Driver: driver.WithContext(d.Driver, ctx), lease: d.lease, ctx: ctx}
 }
+
 func targetCall[T any](d *targetDriver, pid int, fn func() (T, error)) (T, error) {
 	d.lease.mu.RLock()
 	defer d.lease.mu.RUnlock()
@@ -54,29 +57,37 @@ func targetCall[T any](d *targetDriver, pid int, fn func() (T, error)) (T, error
 	}
 	return fn()
 }
+
 func (d *targetDriver) Peek(pid int, addr uintptr, n int) ([]byte, error) {
 	return targetCall(d, pid, func() ([]byte, error) { return d.Driver.Peek(pid, addr, n) })
 }
+
 func (d *targetDriver) ReadBytes(pid int, addr uintptr, n int) ([]byte, error) {
 	return targetCall(d, pid, func() ([]byte, error) { return d.Driver.ReadBytes(pid, addr, n) })
 }
+
 func (d *targetDriver) ReadRegion(pid int, addr uintptr, n int) ([]byte, error) {
 	return targetCall(d, pid, func() ([]byte, error) { return d.Driver.ReadRegion(pid, addr, n) })
 }
+
 func (d *targetDriver) ReadMaps(pid int) ([]driver.Region, error) {
 	return targetCall(d, pid, func() ([]driver.Region, error) { return d.Driver.ReadMaps(pid) })
 }
+
 func (d *targetDriver) ReadMapsFiltered(pid int, f driver.RegionFilter, a, b uintptr) ([]driver.Region, error) {
 	return targetCall(d, pid, func() ([]driver.Region, error) { return d.Driver.ReadMapsFiltered(pid, f, a, b) })
 }
+
 func (d *targetDriver) Poke(pid int, addr uintptr, val []byte) error {
 	_, err := targetCall(d, pid, func() (struct{}, error) { return struct{}{}, d.Driver.Poke(pid, addr, val) })
 	return err
 }
+
 func (d *targetDriver) Stop(pid int) error {
 	_, err := targetCall(d, pid, func() (struct{}, error) { return struct{}{}, d.Driver.Stop(pid) })
 	return err
 }
+
 func (d *targetDriver) Continue(pid int) error {
 	_, err := targetCall(d, pid, func() (struct{}, error) { return struct{}{}, d.Driver.Continue(pid) })
 	return err

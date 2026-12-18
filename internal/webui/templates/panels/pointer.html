@@ -1,0 +1,41 @@
+<section class="panel" id="panel-pointer" aria-label="Pointer">
+  <h1 class="page-title"><span class="icon">🔗</span>Pointer Scan</h1>
+  <div class="card">
+    <div class="card-title">Parameters</div>
+    <div class="row">
+      <label class="field"
+        ><span>Target address</span
+        ><input id="ptr-addr" placeholder="Target address (0x…)"
+      /></label>
+      <label class="field" style="max-width: 140px"
+        ><span>Maximum depth</span
+        ><input id="ptr-depth" placeholder="Max depth [5]"
+      /></label>
+      <label class="field" style="max-width: 150px"
+        ><span>Maximum offset</span
+        ><input id="ptr-offset" placeholder="Max offset [0x800]"
+      /></label>
+      <button
+        class="btn primary"
+        data-click="runPointerScan"
+        data-requires="attached"
+      >
+        ▶ Scan
+      </button>
+    </div>
+    <p
+      style="color: var(--text3); font-size: 11.5px; margin-top: 4px"
+    >
+      May take 30–60 s on large processes.
+    </p>
+  </div>
+  <div class="card" style="padding: 12px">
+    <div class="card-title">Results (tree view)</div>
+    <div id="ptr-tree" style="font-size: 12.5px; line-height: 1.8">
+      <span class="empty"
+        >Enter a target address and scan for stable pointer
+        paths.</span
+      >
+    </div>
+  </div>
+</section>

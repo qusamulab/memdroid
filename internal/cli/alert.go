@@ -1,77 +1,59 @@
 package cli
 
-import (
-	"fmt"
-	"time"
+import "memdroid/internal/memory/watch"
 
-	"memdroid/internal/app"
-	"memdroid/internal/memory/watch"
-)
-
-// DefaultAlertPollInterval is the default polling interval for alert watches.
-const DefaultAlertPollInterval = "500ms"
-
-func SetAlert(st *app.State) {
-	target, attached := currentTarget(st)
-	if !attached {
-		return
-	}
-	addr, ok := ParseAddr("Address (hex): ")
+func setAlert(c *cmd) {
+	addr, ok := c.parseAddr("Address (hex): ")
 	if !ok {
 		return
 	}
-	fmt.Println("Condition: above, below, changed")
-	cond, err := watch.ParseAlertCondition(Prompt("Condition: "))
+	c.println("Condition: above, below, changed")
+	cond, err := watch.ParseAlertCondition(c.prompt("Condition: "))
 	if err != nil {
-		fmt.Printf("%v\n", err)
+		c.printf("%v\n", err)
 		return
 	}
-	vt := target.ValueType
+	vt := c.ValueType
 	cfg := watch.AlertConfig{
 		Addr:      addr,
 		Condition: cond,
 		Action:    watch.ActionNotify,
 	}
 	if cond != watch.AlertChanged {
-		threshold, ok := ParseValue("Threshold value: ", vt)
+		threshold, ok := c.parseValue("Threshold value: ")
 		if !ok {
 			return
 		}
 		cfg.Threshold = threshold
 	}
-	action := Prompt("Action (notify / write) [default: notify]: ")
+	action := c.prompt("Action (notify / write) [default: notify]: ")
 	if action == "write" {
 		cfg.Action = watch.ActionWrite
-		writeVal, ok := ParseValue("Value to write when triggered: ", vt)
+		writeVal, ok := c.parseValue("Value to write when triggered: ")
 		if !ok {
 			return
 		}
 		cfg.WriteVal = writeVal
 	}
-	intervalStr := Prompt(fmt.Sprintf("Poll interval [default: %s]: ", DefaultAlertPollInterval))
-	if intervalStr == "" {
-		intervalStr = DefaultAlertPollInterval
-	}
-	interval, err := time.ParseDuration(intervalStr)
-	if err != nil {
-		fmt.Println("Invalid interval")
-		return
-	}
-	if err := st.AlertWatcher.WatchWithAlert(target.Driver, target.PID, vt, cfg, interval); err != nil {
-		fmt.Printf("Alert failed: %v\n", err)
-		return
-	}
-	fmt.Printf("Alert set on 0x%x: condition=%s action=%s\n", addr, cond, action)
-}
-
-func RemoveAlert(st *app.State) {
-	addr, ok := ParseAddr("Address (hex): ")
+	interval, ok := c.promptInterval("Poll interval")
 	if !ok {
 		return
 	}
-	if err := st.AlertWatcher.RemoveAlert(addr); err != nil {
-		fmt.Printf("Remove alert: %v\n", err)
+	if err := c.st.AlertWatcher.WatchWithAlert(c.Driver, c.PID, vt, cfg, interval); err != nil {
+		c.printf("Alert failed: %v\n", err)
+		return
+	}
+	c.printf("Alert set on 0x%x: condition=%s action=%s\n", addr, cond, action)
+}
+
+func removeAlert(c *cmd) {
+	addr, ok := c.parseAddr("Address (hex): ")
+	if !ok {
+		return
+	}
+	if err := c.st.AlertWatcher.RemoveAlert(addr); err != nil {
+		c.printf("Remove alert: %v\n", err)
 	} else {
-		fmt.Printf("Alert removed for 0x%x\n", addr)
+		c.printf("Alert removed for 0x%x\n", addr)
 	}
 }

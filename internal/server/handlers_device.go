@@ -1,42 +1,9 @@
 package server
 
-import (
-	"net/http"
-)
-
-func (h *handler) status(w http.ResponseWriter, _ *http.Request) {
-	pid := h.state.GetPID()
-	sess := h.state.GetSession()
-
-	candidates := 0
-	if sess != nil {
-		candidates = sess.CandidateCount()
-	}
-
-	writeJSON(w, map[string]any{
-		"pid":        pid,
-		"attached":   pid != 0,
-		"value_type": h.state.GetValueType().String(),
-		"candidates": candidates,
-		"undo_depth": h.state.UndoStack.Depth(),
-		"frozen":     hexAddrs(h.state.Freezer.List()),
-		"watched":    hexAddrs(h.state.Watcher.List()),
-		"alerts":     hexAddrs(h.state.AlertWatcher.List()),
-		"device":     h.adb.DeviceSerial(),
-	})
-}
-
-// hexAddrs converts a list of addresses for JSON output.
-func hexAddrs(addrs []uintptr) []hexAddr {
-	out := make([]hexAddr, len(addrs))
-	for i, a := range addrs {
-		out[i] = hexAddr(a)
-	}
-	return out
-}
+import "net/http"
 
 func (h *handler) deviceList(w http.ResponseWriter, _ *http.Request) {
-	devices, err := h.adb.ListDevices()
+	devices, err := h.devices.ListDevices()
 	if err != nil {
 		serverError(w, "list devices", err)
 		return
@@ -62,7 +29,7 @@ func (h *handler) deviceSelect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "serial required")
 		return
 	}
-	if err := h.adb.SelectDevice(req.Serial); err != nil {
+	if err := h.devices.SelectDevice(req.Serial); err != nil {
 		serverError(w, "select device", err)
 		return
 	}
@@ -80,7 +47,7 @@ func (h *handler) deviceConnectWifi(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "addr required (host:port)")
 		return
 	}
-	if err := h.adb.ConnectWifi(req.Addr); err != nil {
+	if err := h.devices.ConnectWifi(req.Addr); err != nil {
 		serverError(w, "connect wifi", err)
 		return
 	}
@@ -98,38 +65,9 @@ func (h *handler) deviceDisconnectWifi(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "addr required")
 		return
 	}
-	if err := h.adb.DisconnectWifi(req.Addr); err != nil {
+	if err := h.devices.DisconnectWifi(req.Addr); err != nil {
 		serverError(w, "disconnect wifi", err)
 		return
 	}
 	writeOK(w, nil)
-}
-
-func (h *handler) mapsList(w http.ResponseWriter, _ *http.Request) {
-	target, ok := h.requireTarget(w)
-	if !ok {
-		return
-	}
-	pid := target.PID
-	regions, err := target.Driver.ReadMaps(pid)
-	if err != nil {
-		serverError(w, "read maps", err)
-		return
-	}
-	type entry struct {
-		Start hexAddr `json:"start"`
-		End   hexAddr `json:"end"`
-		Size  int     `json:"size"`
-		Name  string  `json:"name"`
-	}
-	out := make([]entry, len(regions))
-	for i, r := range regions {
-		out[i] = entry{
-			Start: hexAddr(r.Start),
-			End:   hexAddr(r.End),
-			Size:  int(r.End - r.Start),
-			Name:  r.Name,
-		}
-	}
-	writeJSON(w, out)
 }

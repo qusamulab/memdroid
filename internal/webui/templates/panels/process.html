@@ -1,0 +1,105 @@
+<section class="panel" id="panel-process" aria-label="Process">
+  <h1 class="page-title">Process</h1>
+  <p class="page-description">
+    Attach pauses the target. Use Continue to resume it while keeping
+    the process selected.
+  </p>
+  <div class="card">
+    <div class="card-title">Quick attach by name</div>
+    <div class="row">
+      <label class="field"
+        ><span>Process name</span
+        ><input
+          id="proc-search"
+          data-enter="searchProc"
+          data-requires="device"
+          placeholder="Process name (partial match)…"
+      /></label>
+      <button
+        class="btn primary"
+        data-click="searchProc"
+        data-requires="device"
+      >
+        Search &amp; Attach
+      </button>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">Manual</div>
+    <div class="row">
+      <label class="field" style="max-width: 120px"
+        ><span>Process ID</span
+        ><input
+          id="attach-pid"
+          data-enter="attachPID"
+          data-requires="device"
+          placeholder="PID"
+      /></label>
+      <button
+        class="btn primary"
+        data-click="attachPID"
+        data-requires="device"
+      >
+        Attach
+      </button>
+      <button
+        class="btn danger"
+        data-click="detach"
+        data-requires="attached"
+      >
+        Detach
+      </button>
+      <button
+        class="btn"
+        data-click="stopProc"
+        data-requires="attached"
+      >
+        ⏸ Stop
+      </button>
+      <button
+        class="btn"
+        data-click="continueProc"
+        data-requires="attached"
+      >
+        ▶ Continue
+      </button>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">Process list</div>
+    <div class="row">
+      <label class="field"
+        ><span>Filter processes</span
+        ><input
+          id="proc-filter"
+          placeholder="Filter by name…"
+          data-input="filterProc"
+      /></label>
+      <button
+        class="btn"
+        data-click="loadProcessList"
+        data-requires="device"
+      >
+        ↺ Refresh
+      </button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>PID</th>
+            <th>Name</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="proc-table">
+          <tr>
+            <td class="empty" colspan="3">
+              Select a device to browse its processes.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>

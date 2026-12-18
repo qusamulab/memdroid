@@ -1,51 +1,37 @@
 package cli
 
 import (
-	"fmt"
+	"strconv"
+	"strings"
 
-	"memdroid/internal/app"
 	"memdroid/internal/driver"
 	"memdroid/internal/memory/search"
 )
 
-// MaxCandidatesDisplay caps how many search candidates are printed.
-const MaxCandidatesDisplay = 50
-
-func SetValueType(st *app.State) {
-	fmt.Println("Types: 1=int32  2=int64  3=float32  4=float64  5=uint32  6=uint64  7=bytes")
-	var vt search.ValueType
-	switch Prompt("Type: ") {
-	case "1":
-		vt = search.TypeInt32
-	case "2":
-		vt = search.TypeInt64
-	case "3":
-		vt = search.TypeFloat32
-	case "4":
-		vt = search.TypeFloat64
-	case "5":
-		vt = search.TypeUint32
-	case "6":
-		vt = search.TypeUint64
-	case "7":
-		vt = search.TypeBytes
-	default:
-		fmt.Println("Invalid type")
+func setValueType(c *cmd) {
+	names := search.ValueTypeNames()
+	labels := make([]string, len(names))
+	choices := make(map[string]string, len(names))
+	for i, name := range names {
+		key := strconv.Itoa(i + 1)
+		labels[i] = key + "=" + name
+		choices[key] = name
+	}
+	c.println("Types:", strings.Join(labels, "  "))
+	vt, err := search.ParseValueType(choices[c.prompt("Type: ")])
+	if err != nil {
+		c.println("Invalid type")
 		return
 	}
-	st.SetValueType(vt)
-	fmt.Println("Search session reset for new type")
+	c.st.SetValueType(vt)
+	c.println("Search session reset for new type")
 }
 
-func SearchFiltered(st *app.State) {
-	target, attached := currentTarget(st)
-	if !attached {
-		return
-	}
-	fmt.Println("Region: 1=all  2=heap  3=stack  4=anon  5=custom range")
+func searchFiltered(c *cmd) {
+	c.println("Region: 1=all  2=heap  3=stack  4=anon  5=custom range")
 	var filter driver.RegionFilter
 	var customStart, customEnd uintptr
-	switch Prompt("Region: ") {
+	switch c.prompt("Region: ") {
 	case "2":
 		filter = driver.RegionHeap
 	case "3":
@@ -55,97 +41,85 @@ func SearchFiltered(st *app.State) {
 	case "5":
 		filter = driver.RegionCustom
 		var ok bool
-		if customStart, ok = ParseAddr("Start address (hex): "); !ok {
+		if customStart, ok = c.parseAddr("Start address (hex): "); !ok {
 			return
 		}
-		if customEnd, ok = ParseAddr("End address (hex): "); !ok {
+		if customEnd, ok = c.parseAddr("End address (hex): "); !ok {
 			return
 		}
 	default:
 		filter = driver.RegionAll
 	}
-	val, ok := ParseValue("Value: ", target.ValueType)
-	if !ok {
-		return
-	}
-	if err := target.Session.SearchTyped(val, target.ValueType, filter, customStart, customEnd); err != nil {
-		fmt.Printf("Search failed: %v\n", err)
-		return
-	}
-	fmt.Printf("Found %d addresses\n", target.Session.CandidateCount())
-	if target.Session.Truncated() {
-		fmt.Println("Candidate limit reached; narrow the value or region.")
-	}
+	runValueSearch(c, filter, customStart, customEnd)
 }
 
 func showCandidates(c *cmd) {
-	candidates, total, vt := c.sess.TypedPage(0, MaxCandidatesDisplay)
+	candidates, total, vt := c.Session.TypedPage(0, maxRows)
 	for _, candidate := range candidates {
-		fmt.Printf("  0x%x = %s\n", candidate.Addr, search.FormatValue(candidate.Value, vt))
+		c.printf("  0x%x = %s\n", candidate.Addr, search.FormatValue(candidate.Value, vt))
 	}
 	if total > len(candidates) {
-		fmt.Printf("  ... (%d total)\n", total)
+		c.printf("  ... (%d total)\n", total)
 	}
 }
 
 func searchValue(c *cmd) {
-	val, ok := ParseValue("Value: ", c.vt)
+	runValueSearch(c, driver.RegionAll, 0, 0)
+}
+
+func runValueSearch(c *cmd, region driver.RegionFilter, start, end uintptr) {
+	val, ok := c.parseValue("Value: ")
 	if !ok {
 		return
 	}
-	sess := c.sess
-	if err := sess.SearchTyped(val, c.vt, driver.RegionAll, 0, 0); err != nil {
-		fmt.Printf("Search failed: %v\n", err)
+	sess := c.Session
+	if err := sess.SearchTyped(val, c.ValueType, region, start, end); err != nil {
+		c.printf("Search failed: %v\n", err)
 		return
 	}
-	fmt.Printf("Found %d addresses\n", sess.CandidateCount())
-	if sess.Truncated() {
-		fmt.Println("Candidate limit reached; narrow the value or region.")
+	summary := sess.Summary()
+	c.printf("Found %d addresses\n", summary.Candidates)
+	if summary.Truncated {
+		c.println("Candidate limit reached; narrow the value or region.")
 	}
 }
 
-// filterAction builds the action for one of the no-argument filter modes.
 func filterAction(mode search.FilterMode) action {
 	return func(c *cmd) {
-		if err := c.sess.Filter(mode, nil); err != nil {
-			fmt.Printf("Filter failed: %v\n", err)
+		var value []byte
+		if mode == search.FilterValue {
+			var ok bool
+			if value, ok = c.parseValue("Value: "); !ok {
+				return
+			}
+		}
+		if err := c.Session.Filter(mode, value); err != nil {
+			c.printf("Filter failed: %v\n", err)
 			return
 		}
-		fmt.Printf("Remaining: %d addresses\n", c.sess.CandidateCount())
+		c.printf("Remaining: %d addresses\n", c.Session.CandidateCount())
 	}
-}
-
-func filterByValue(c *cmd) {
-	val, ok := ParseValue("Value: ", c.vt)
-	if !ok {
-		return
-	}
-	if err := c.sess.Filter(search.FilterValue, val); err != nil {
-		fmt.Printf("Filter failed: %v\n", err)
-		return
-	}
-	fmt.Printf("Remaining: %d addresses\n", c.sess.CandidateCount())
 }
 
 func resetSearch(c *cmd) {
-	if c.sess != nil {
-		c.sess.Reset()
+	if c.Session != nil {
+		c.Session.Reset()
 	}
-	fmt.Println("Search session reset")
+	c.println("Search session reset")
 }
 
 func searchByPattern(c *cmd) {
-	pat, err := search.ParsePattern(Prompt("Pattern (e.g. FF 00 ?? 01): "))
+	pat, err := search.ParsePattern(c.prompt("Pattern (e.g. FF 00 ?? 01): "))
 	if err != nil {
-		fmt.Printf("Invalid pattern: %v\n", err)
+		c.printf("Invalid pattern: %v\n", err)
 		return
 	}
-	result, err := c.sess.SearchPattern(pat)
+	result, err := c.Session.SearchPattern(pat)
 	if err != nil {
-		fmt.Printf("Pattern search failed: %v\n", err)
+		c.printf("Pattern search failed: %v\n", err)
 		return
 	}
-	printScanResult(result)
+	c.printScanResult(result)
 }
 
 func searchByString(enc search.StringEncoding) action {
@@ -154,21 +128,21 @@ func searchByString(enc search.StringEncoding) action {
 		label = "String (UTF-16LE): "
 	}
 	return func(c *cmd) {
-		result, err := c.sess.SearchString(Prompt(label), enc)
+		result, err := c.Session.SearchString(c.prompt(label), enc)
 		if err != nil {
-			fmt.Printf("Search failed: %v\n", err)
+			c.printf("Search failed: %v\n", err)
 			return
 		}
-		printScanResult(result)
+		c.printScanResult(result)
 	}
 }
 
-func printScanResult(result search.PatternResult) {
+func (c *Console) printScanResult(result search.PatternResult) {
 	for _, m := range result.Matches {
-		fmt.Printf("  Found at 0x%x\n", m.Addr)
+		c.printf("  Found at 0x%x\n", m.Addr)
 	}
-	fmt.Printf("Total: %d results\n", len(result.Matches))
+	c.printf("Total: %d results\n", len(result.Matches))
 	if result.Truncated {
-		fmt.Printf("(stopped at the %d-result limit — narrow the pattern for more)\n", search.PatternMaxResults)
+		c.printf("(stopped at the %d-result limit — narrow the pattern for more)\n", search.PatternMaxResults)
 	}
 }

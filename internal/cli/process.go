@@ -1,109 +1,97 @@
 package cli
 
-import (
-	"fmt"
-	"strconv"
+import "strconv"
 
-	"memdroid/internal/app"
-	"memdroid/internal/driver"
-	"memdroid/internal/driver/adb"
-)
-
-func doAttach(st *app.State, pid int, name string) {
-	if err := st.Attach(pid, name); err != nil {
-		fmt.Printf("Attach failed: %v\n", err)
+func (c *cmd) doAttach(pid int, name string) {
+	if err := c.st.Attach(pid, name); err != nil {
+		c.printf("Attach failed: %v\n", err)
 		return
 	}
 	if name != "" {
-		fmt.Printf("Attached to %s (PID %d)\n", name, pid)
+		c.printf("Attached to %s (PID %d)\n", name, pid)
 	} else {
-		fmt.Printf("Attached to PID %d\n", pid)
+		c.printf("Attached to PID %d\n", pid)
 	}
 }
 
-func Attach(st *app.State) {
-	pid, err := strconv.Atoi(Prompt("PID: "))
+func attach(c *cmd) {
+	pid, err := strconv.Atoi(c.prompt("PID: "))
 	if err != nil {
-		fmt.Println("Invalid PID")
+		c.println("Invalid PID")
 		return
 	}
-	doAttach(st, pid, "")
+	c.doAttach(pid, "")
 }
 
-func AttachByName(st *app.State, d *adb.ADB) {
-	name := Prompt("Process name (partial match): ")
-	matches, err := d.FindProcessByName(name)
+func attachByName(c *cmd) {
+	name := c.prompt("Process name (partial match): ")
+	matches, err := c.st.FindProcessByName(name)
 	if err != nil {
-		fmt.Printf("Search failed: %v\n", err)
+		c.printf("Search failed: %v\n", err)
 		return
 	}
 	if len(matches) == 0 {
-		fmt.Println("No matching process found")
+		c.println("No matching process found")
 		return
 	}
 	if len(matches) == 1 {
-		doAttach(st, matches[0].PID, matches[0].Name)
+		c.doAttach(matches[0].PID, matches[0].Name)
 		return
 	}
 	for i, p := range matches {
-		fmt.Printf("  %d. [%d] %s\n", i+1, p.PID, p.Name)
+		c.printf("  %d. [%d] %s\n", i+1, p.PID, p.Name)
 	}
-	idx, err := strconv.Atoi(Prompt("Select: "))
-	if err != nil || idx < 1 || idx > len(matches) {
-		fmt.Println("Invalid selection")
+	idx, ok := c.choose("Select: ", len(matches))
+	if !ok {
 		return
 	}
-	doAttach(st, matches[idx-1].PID, matches[idx-1].Name)
+	c.doAttach(matches[idx].PID, matches[idx].Name)
 }
 
-func Detach(st *app.State) {
-	if !RequireAttached(st.GetPID()) {
-		return
-	}
-	detached, next, err := st.Detach()
+func detach(c *cmd) {
+	detached, next, err := c.st.Detach()
 	if err != nil {
-		fmt.Printf("Detach failed: %v\n", err)
+		c.printf("Detach failed: %v\n", err)
 		return
 	}
-	fmt.Printf("Detached from PID %d\n", detached)
+	c.printf("Detached from PID %d\n", detached)
 	if next.PID != 0 {
-		fmt.Printf("Switched to PID %d (%s)\n", next.PID, next.Name)
+		c.printf("Switched to PID %d (%s)\n", next.PID, next.Name)
 	}
 }
 
-func SwitchProcess(st *app.State) {
-	procs := st.ListAttached()
+func switchProcess(c *cmd) {
+	procs := c.st.ListAttached()
 	if len(procs) == 0 {
-		fmt.Println("No attached processes")
+		c.println("No attached processes")
 		return
 	}
-	current := st.GetPID()
-	fmt.Println("Attached processes:")
+	current := c.st.GetPID()
+	c.println("Attached processes:")
 	for i, p := range procs {
-		fmt.Printf("  %s%d. [%d] %s\n", activeMarker(p.PID, current), i+1, p.PID, processName(p.Name))
+		c.printf("  %s%d. [%d] %s\n", activeMarker(p.PID, current), i+1, p.PID, processName(p.Name))
 	}
-	idx, err := strconv.Atoi(Prompt("Switch to: "))
-	if err != nil || idx < 1 || idx > len(procs) {
-		fmt.Println("Invalid selection")
+	idx, ok := c.choose("Switch to: ", len(procs))
+	if !ok {
 		return
 	}
-	target := procs[idx-1]
-	if err := st.SwitchProcess(target.PID); err != nil {
-		fmt.Printf("Switch failed: %v\n", err)
+	selected := procs[idx]
+	if err := c.st.SwitchProcess(selected.PID); err != nil {
+		c.printf("Switch failed: %v\n", err)
 		return
 	}
-	fmt.Printf("Active process: PID %d (%s)\n", target.PID, processName(target.Name))
+	c.printf("Active process: PID %d (%s)\n", selected.PID, processName(selected.Name))
 }
 
-func ListAttached(st *app.State) {
-	procs := st.ListAttached()
+func listAttached(c *cmd) {
+	procs := c.st.ListAttached()
 	if len(procs) == 0 {
-		fmt.Println("No attached processes")
+		c.println("No attached processes")
 		return
 	}
-	current := st.GetPID()
+	current := c.st.GetPID()
 	for _, p := range procs {
-		fmt.Printf("  %s[%d] %s\n", activeMarker(p.PID, current), p.PID, processName(p.Name))
+		c.printf("  %s[%d] %s\n", activeMarker(p.PID, current), p.PID, processName(p.Name))
 	}
 }
 
@@ -124,13 +112,13 @@ func processName(name string) string {
 	return name
 }
 
-func listProcesses(drv driver.Driver) {
-	procs, err := drv.ListProcesses()
+func listProcesses(c *cmd) {
+	procs, err := c.st.GetDriver().ListProcesses()
 	if err != nil {
-		fmt.Printf("List failed: %v\n", err)
+		c.printf("List failed: %v\n", err)
 		return
 	}
 	for _, p := range procs {
-		fmt.Printf("PID: %5d  Name: %s\n", p.PID, p.Name)
+		c.printf("PID: %5d  Name: %s\n", p.PID, p.Name)
 	}
 }

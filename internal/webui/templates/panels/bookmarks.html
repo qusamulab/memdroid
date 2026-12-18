@@ -1,0 +1,65 @@
+<section class="panel" id="panel-bookmarks" aria-label="Bookmarks">
+  <h1 class="page-title"><span class="icon">🔖</span>Bookmarks</h1>
+  <div class="card">
+    <div class="card-title">Add bookmark</div>
+    <div class="row">
+      <label class="field"
+        ><span>Address</span
+        ><input id="bm-addr" placeholder="Address (hex)"
+      /></label>
+      <label class="field"
+        ><span>Label</span
+        ><input
+          id="bm-label"
+          data-enter="bmAdd"
+          data-requires="attached"
+          placeholder="Label"
+      /></label>
+      <button
+        class="btn primary"
+        data-click="bmAdd"
+        data-requires="attached"
+      >
+        + Add
+      </button>
+      <button class="btn" data-click="loadBookmarks">
+        ↺ Refresh
+      </button>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">Modify all (matching current type)</div>
+    <div class="row">
+      <label class="field"
+        ><span>New value</span
+        ><input id="bm-modval" placeholder="Value…"
+      /></label>
+      <button
+        class="btn success"
+        data-click="bmModifyAll"
+        data-requires="attached"
+      >
+        Write All
+      </button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Address</th>
+          <th>Label</th>
+          <th>Type</th>
+          <th>Value</th>
+          <th style="width: 90px"></th>
+        </tr>
+      </thead>
+      <tbody id="bm-table">
+        <tr>
+          <td class="empty" colspan="6">No bookmarks</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>

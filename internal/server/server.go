@@ -9,7 +9,8 @@ import (
 	"golang.org/x/net/websocket"
 
 	"memdroid/internal/app"
-	"memdroid/internal/driver/adb"
+	"memdroid/internal/driver"
+	"memdroid/internal/memory/search"
 	"memdroid/internal/memory/watch"
 	"memdroid/internal/server/wswatch"
 	"memdroid/internal/webui"
@@ -44,9 +45,13 @@ type Server struct {
 }
 
 // New wires up the API, the embedded Web UI, and the WebSocket event feed.
-func New(cfg Config, state *app.State, d *adb.ADB) (*Server, error) {
+func New(cfg Config, state *app.State, devices driver.DeviceManager) (*Server, error) {
+	ui, err := webui.Handler(search.ValueTypeNames())
+	if err != nil {
+		return nil, err
+	}
 	hub := wswatch.NewHub()
-	h := &handler{state: state, adb: d, fileRoot: cfg.FileRoot}
+	h := &handler{state: state, devices: devices, fileRoot: cfg.FileRoot}
 
 	srv := &Server{hub: hub}
 
@@ -73,7 +78,7 @@ func New(cfg Config, state *app.State, d *adb.ADB) (*Server, error) {
 	)
 
 	mux := http.NewServeMux()
-	mux.Handle("/", webui.Handler())
+	mux.Handle("/", ui)
 	mux.Handle("/ws/watch", originChecked(cfg.Addr, websocket.Handler(hub.Register)))
 	for _, rt := range h.routes() {
 		mux.HandleFunc(rt.path, only(rt.method, rt.handler))

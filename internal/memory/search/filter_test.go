@@ -97,7 +97,7 @@ func TestFilterModes(t *testing.T) {
 // memAt reads sz bytes at addr through the session's driver.
 func memAt(t *testing.T, s *Session, addr uintptr, sz int) []byte {
 	t.Helper()
-	_, _, drv := s.scanContext()
+	drv := s.Driver()
 	b, err := drv.Peek(1, addr, sz)
 	if err != nil {
 		t.Fatalf("peek 0x%x: %v", addr, err)

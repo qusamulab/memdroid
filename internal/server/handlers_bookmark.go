@@ -1,15 +1,13 @@
 package server
 
-import (
-	"net/http"
-
-	"memdroid/internal/memory/store"
-)
+import "net/http"
 
 func (h *handler) bookmarkList(w http.ResponseWriter, _ *http.Request) {
 	bl := h.state.GetBookmarks()
 	entries := bl.Entries()
-	vals := bl.Values(h.state.GetDriver(), h.state.GetPID())
+	// Bookmarks are visible while detached, with unknown values.
+	target, _ := h.state.Capture()
+	vals := bl.Values(target.Driver, target.PID)
 
 	type entry struct {
 		Index int     `json:"index"`
@@ -97,14 +95,10 @@ func (h *handler) importCT(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	bookmarks, err := store.ImportCT(path)
+	count, err := h.state.GetBookmarks().ImportCT(path)
 	if err != nil {
 		serverError(w, "import CT", err)
 		return
 	}
-	bl := h.state.GetBookmarks()
-	for _, b := range bookmarks {
-		bl.Add(b.Addr, b.Label, b.VType)
-	}
-	writeOK(w, map[string]any{"imported": len(bookmarks)})
+	writeOK(w, map[string]any{"imported": count})
 }
