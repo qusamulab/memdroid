@@ -1,14 +1,29 @@
 import { api } from "./api.js";
-import { log, escHtml, actionArgs, tableMessage } from "./ui.js";
 import { refreshStatus } from "./status.js";
+import { actionArgs, byId, escHtml, report, tableMessage } from "./ui.js";
 
 let currentPage = 0;
 let total = 0;
 let requestID = 0;
 
+function selectedPageSize() {
+  return Number(byId("cand-pagesize").value);
+}
+
+function candidateRow({ addr, value }) {
+  return `<tr><td class="addr">${escHtml(addr)}</td><td class="val">${escHtml(value)}</td><td>
+      <button class="btn sm" data-click="prefillModify" data-args="${actionArgs(addr, value)}">Edit</button>
+      <button class="btn sm success" data-click="prefillFreeze" data-args="${actionArgs(addr, value)}">Freeze</button>
+      <button class="btn sm" data-click="prefillPointer" data-args="${actionArgs(addr)}">Pointer</button>
+      </td></tr>`;
+}
+
+const noCandidates =
+  '<tr><td class="empty" colspan="3">No candidate addresses yet.<br>Run a search or try a different value.<br><button type="button" class="btn sm" data-panel="search">Go to search →</button></td></tr>';
+
 export async function loadCandidates(page = currentPage) {
   const request = ++requestID;
-  const pageSize = Number(document.getElementById("cand-pagesize").value);
+  const pageSize = selectedPageSize();
   const result = await api(
     `/search/candidates?page=${page}&page_size=${pageSize}`,
   );
@@ -16,53 +31,38 @@ export async function loadCandidates(page = currentPage) {
   if (request !== requestID) return;
   if (result.error) {
     tableMessage("cand-table", 3, result.error, true);
-    document.getElementById("cand-pagination").style.display = "none";
+    byId("cand-pagination").style.display = "none";
     return;
   }
   total = result.total;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (page >= pages) return loadCandidates(pages - 1);
   currentPage = page;
-  document.getElementById("cand-count").textContent = total.toLocaleString();
-  if (!result.items?.length) {
-    document.getElementById("cand-table").innerHTML =
-      '<tr><td class="empty" colspan="3">No candidate addresses yet.<br>Run a search or try a different value.<br><button type="button" class="btn sm" data-panel="search">Go to search →</button></td></tr>';
-  } else {
-    document.getElementById("cand-table").innerHTML = result.items
-      .map(
-        (candidate) =>
-          `<tr><td class="addr">${escHtml(candidate.addr)}</td><td class="val">${escHtml(candidate.value)}</td><td>
-      <button class="btn sm" data-click="prefillModify" data-args="${actionArgs(candidate.addr, candidate.value)}">Edit</button>
-      <button class="btn sm success" data-click="prefillFreeze" data-args="${actionArgs(candidate.addr, candidate.value)}">Freeze</button>
-      <button class="btn sm" data-click="prefillPointer" data-args="${actionArgs(candidate.addr)}">Pointer</button>
-      </td></tr>`,
-      )
-      .join("");
-  }
-  document.getElementById("cand-pageinfo").textContent =
+  byId("cand-count").textContent = total.toLocaleString();
+  byId("cand-table").innerHTML =
+    result.items.map(candidateRow).join("") || noCandidates;
+  byId("cand-pageinfo").textContent =
     `Page ${page + 1} of ${pages} · ${total.toLocaleString()} results`;
-  document.getElementById("cand-pagination").style.display =
-    total > pageSize ? "" : "none";
-  for (const [id, disabled] of [
-    ["cand-prev", page === 0],
-    ["cand-next", page >= pages - 1],
-  ]) {
-    const button = document.getElementById(id);
-    button.dataset.unavailable = String(disabled);
-    button.disabled = disabled;
-  }
+  byId("cand-pagination").style.display = total > pageSize ? "" : "none";
+  setUnavailable("cand-prev", page === 0);
+  setUnavailable("cand-next", page >= pages - 1);
+}
+
+// The data attribute keeps the button disabled when actions.js next updates it.
+function setUnavailable(id, unavailable) {
+  const button = byId(id);
+  button.dataset.unavailable = String(unavailable);
+  button.disabled = unavailable;
 }
 
 export function candPage(delta) {
-  const pages = Math.ceil(
-    total / Number(document.getElementById("cand-pagesize").value),
-  );
+  const pages = Math.ceil(total / selectedPageSize());
   const next = currentPage + delta;
   if (next >= 0 && next < pages) return loadCandidates(next);
 }
 
 export async function freezeAll() {
   const result = await api("/memory/freeze-all", {});
-  log(result.error || `Frozen ${result.count} addresses`, !result.error);
+  report(result, `Frozen ${result.count} addresses`);
   await refreshStatus(true);
 }

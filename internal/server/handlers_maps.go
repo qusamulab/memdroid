@@ -1,17 +1,16 @@
 package server
 
-import "net/http"
+import (
+	"net/http"
 
-func (h *handler) mapsList(w http.ResponseWriter, _ *http.Request) {
-	target, ok := h.requireTarget(w)
-	if !ok {
-		return
-	}
-	pid := target.PID
-	regions, err := target.Driver.ReadMaps(pid)
+	"memdroid/internal/app"
+	"memdroid/internal/driver"
+)
+
+func (h *handler) mapsList(_ *http.Request, target app.Target) (any, error) {
+	regions, err := target.Driver.ReadMaps(target.PID)
 	if err != nil {
-		serverError(w, "read maps", err)
-		return
+		return nil, failed("read maps", err)
 	}
 	type entry struct {
 		Start hexAddr `json:"start"`
@@ -19,14 +18,12 @@ func (h *handler) mapsList(w http.ResponseWriter, _ *http.Request) {
 		Size  int     `json:"size"`
 		Name  string  `json:"name"`
 	}
-	out := make([]entry, len(regions))
-	for i, r := range regions {
-		out[i] = entry{
+	return convert(regions, func(r driver.Region) entry {
+		return entry{
 			Start: hexAddr(r.Start),
 			End:   hexAddr(r.End),
 			Size:  int(r.End - r.Start),
 			Name:  r.Name,
 		}
-	}
-	writeJSON(w, out)
+	}), nil
 }

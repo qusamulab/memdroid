@@ -29,7 +29,7 @@ func importCT(c *cmd) {
 }
 
 func addBookmark(c *cmd) {
-	addr, ok := c.parseAddr("Address (hex): ")
+	addr, ok := c.promptAddr(addrLabel)
 	if !ok {
 		return
 	}
@@ -38,7 +38,7 @@ func addBookmark(c *cmd) {
 }
 
 func modifyAllBookmarks(c *cmd) {
-	val, ok := c.parseValue("Value: ")
+	val, ok := c.promptValue("Value: ")
 	if !ok {
 		return
 	}

@@ -1,8 +1,8 @@
 package modify
 
 import (
+	"bufio"
 	"fmt"
-	"os"
 
 	"memdroid/internal/driver"
 )
@@ -30,19 +30,14 @@ type DiffEntry struct {
 	After  byte
 }
 
-// DiffSnapshots compares two snapshots and returns all differing bytes.
-// Both snapshots must have the same base address and length.
+// DiffSnapshots compares two snapshots of the same base address and returns all
+// differing bytes. Bytes past the end of the shorter snapshot are ignored.
 func DiffSnapshots(a, b *Snapshot) ([]DiffEntry, error) {
 	if a.Addr != b.Addr {
 		return nil, fmt.Errorf("diff: base address mismatch (0x%x vs 0x%x)", a.Addr, b.Addr)
 	}
-	minLen := len(a.Data)
-	if len(b.Data) < minLen {
-		minLen = len(b.Data)
-	}
-
 	var diffs []DiffEntry
-	for i := 0; i < minLen; i++ {
+	for i := range min(len(a.Data), len(b.Data)) {
 		if a.Data[i] != b.Data[i] {
 			diffs = append(diffs, DiffEntry{
 				Offset: i,
@@ -57,17 +52,12 @@ func DiffSnapshots(a, b *Snapshot) ([]DiffEntry, error) {
 
 // WriteDiff writes a human-readable diff report to the given path.
 func WriteDiff(diffs []DiffEntry, baseAddr uintptr, path string) error {
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-
-	_, _ = fmt.Fprintf(f, "Snapshot diff: %d bytes changed (base: 0x%x)\n", len(diffs), baseAddr)
-	_, _ = fmt.Fprintf(f, "%-18s  %-8s  %-6s  %-6s\n", "Address", "Offset", "Before", "After")
-	_, _ = fmt.Fprintf(f, "%-18s  %-8s  %-6s  %-6s\n", "──────────────────", "────────", "──────", "──────")
-	for _, d := range diffs {
-		_, _ = fmt.Fprintf(f, "0x%016x  +0x%-5x  0x%02x    0x%02x\n", d.Addr, d.Offset, d.Before, d.After)
-	}
-	return nil
+	return writeFile(path, func(w *bufio.Writer) {
+		_, _ = fmt.Fprintf(w, "Snapshot diff: %d bytes changed (base: 0x%x)\n", len(diffs), baseAddr)
+		_, _ = fmt.Fprintf(w, "%-18s  %-8s  %-6s  %-6s\n", "Address", "Offset", "Before", "After")
+		_, _ = fmt.Fprintf(w, "%-18s  %-8s  %-6s  %-6s\n", "──────────────────", "────────", "──────", "──────")
+		for _, d := range diffs {
+			_, _ = fmt.Fprintf(w, "0x%016x  +0x%-5x  0x%02x    0x%02x\n", d.Addr, d.Offset, d.Before, d.After)
+		}
+	})
 }

@@ -1,8 +1,8 @@
 package server
 
 import (
+	"errors"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -166,43 +166,35 @@ func TestConfineNeverEscapesRoot(t *testing.T) {
 
 func TestResolvePath(t *testing.T) {
 	root := t.TempDir()
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		t.Fatalf("abs root: %v", err)
-	}
 
 	t.Run("falls back to the default name", func(t *testing.T) {
 		h := &handler{fileRoot: root}
-		rec := httptest.NewRecorder()
-		got, ok := h.resolvePath(rec, "", "memdroid.json")
-		if !ok {
-			t.Fatalf("resolvePath failed: %s", rec.Body.String())
+		got, err := h.resolvePath("", "memdroid.json")
+		if err != nil {
+			t.Fatalf("resolvePath: %v", err)
 		}
-		if want := filepath.Join(absRoot, "memdroid.json"); got != want {
+		if want := filepath.Join(mustAbs(t, root), "memdroid.json"); got != want {
 			t.Errorf("resolvePath = %q, want %q", got, want)
 		}
 	})
 
-	t.Run("writes a 400 on rejection", func(t *testing.T) {
+	t.Run("rejects with a 400", func(t *testing.T) {
 		h := &handler{fileRoot: root}
-		rec := httptest.NewRecorder()
-		if _, ok := h.resolvePath(rec, "/etc/passwd", "memdroid.json"); ok {
-			t.Fatal("resolvePath accepted an absolute path")
+		_, err := h.resolvePath("/etc/passwd", "memdroid.json")
+		var failure *apiError
+		if !errors.As(err, &failure) || failure.status != http.StatusBadRequest {
+			t.Fatalf("resolvePath error = %v, want a 400", err)
 		}
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("status = %d, want 400", rec.Code)
-		}
-		if !strings.Contains(rec.Body.String(), "absolute paths are not allowed") {
-			t.Errorf("body = %q, want it to explain the rejection", rec.Body.String())
+		if !strings.Contains(err.Error(), "absolute paths are not allowed") {
+			t.Errorf("error = %q, want it to explain the rejection", err)
 		}
 	})
 
 	t.Run("empty root leaves the path untouched", func(t *testing.T) {
 		h := &handler{}
-		rec := httptest.NewRecorder()
-		got, ok := h.resolvePath(rec, "/tmp/anywhere.json", "memdroid.json")
-		if !ok {
-			t.Fatalf("resolvePath failed: %s", rec.Body.String())
+		got, err := h.resolvePath("/tmp/anywhere.json", "memdroid.json")
+		if err != nil {
+			t.Fatalf("resolvePath: %v", err)
 		}
 		if got != "/tmp/anywhere.json" {
 			t.Errorf("resolvePath = %q, want %q", got, "/tmp/anywhere.json")

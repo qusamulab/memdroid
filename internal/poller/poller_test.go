@@ -1,6 +1,11 @@
 package poller
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
+
+func waitForCancel(ctx context.Context) { <-ctx.Done() }
 
 func TestPoolLifecycle(t *testing.T) {
 	p := New()
@@ -8,9 +13,9 @@ func TestPoolLifecycle(t *testing.T) {
 	started := make(chan struct{})
 	done := make(chan struct{})
 
-	err := p.Start(0x10, func(stop <-chan struct{}) {
+	err := p.Start(t.Context(), 0x10, func(ctx context.Context) {
 		close(started)
-		<-stop
+		<-ctx.Done()
 		close(done)
 	})
 	if err != nil {
@@ -18,15 +23,12 @@ func TestPoolLifecycle(t *testing.T) {
 	}
 	<-started
 
-	if !p.Has(0x10) {
-		t.Errorf("Has(0x10) should be true")
-	}
 	if got := p.List(); len(got) != 1 || got[0] != 0x10 {
 		t.Errorf("List = %v, want [0x10]", got)
 	}
 
 	// Starting the same key again must fail.
-	if err := p.Start(0x10, func(<-chan struct{}) {}); err == nil {
+	if err := p.Start(t.Context(), 0x10, func(context.Context) {}); err == nil {
 		t.Errorf("duplicate Start should error")
 	}
 
@@ -34,8 +36,8 @@ func TestPoolLifecycle(t *testing.T) {
 		t.Fatalf("Stop: %v", err)
 	}
 	<-done // task goroutine observed the stop signal
-	if p.Has(0x10) {
-		t.Errorf("Has(0x10) should be false after Stop")
+	if got := p.List(); len(got) != 0 {
+		t.Errorf("List = %v after Stop, want empty", got)
 	}
 	if err := p.Stop(0x10); err == nil {
 		t.Errorf("Stop of missing key should error")
@@ -45,7 +47,7 @@ func TestPoolLifecycle(t *testing.T) {
 func TestPoolListSortedAndStopAll(t *testing.T) {
 	p := New()
 	for _, k := range []uintptr{0x30, 0x10, 0x20} {
-		if err := p.Start(k, func(stop <-chan struct{}) { <-stop }); err != nil {
+		if err := p.Start(t.Context(), k, waitForCancel); err != nil {
 			t.Fatalf("Start(0x%x): %v", k, err)
 		}
 	}
@@ -64,19 +66,18 @@ func TestPoolListSortedAndStopAll(t *testing.T) {
 
 func TestStopAllJoinsWorkersAndRejectsRegistration(t *testing.T) {
 	p := New()
-	started, release := make(chan struct{}), make(chan struct{})
-	if err := p.Start(1, func(stop <-chan struct{}) { close(started); <-stop; <-release }); err != nil {
+	cancelled, release := make(chan struct{}), make(chan struct{})
+	if err := p.Start(t.Context(), 1, func(ctx context.Context) {
+		<-ctx.Done()
+		close(cancelled)
+		<-release
+	}); err != nil {
 		t.Fatal(err)
 	}
-	<-started
-	// Wait until cancellation is observed without using a scheduling delay.
-	p.mu.Lock()
-	task := p.tasks[1]
-	p.mu.Unlock()
 	done := make(chan struct{})
 	go func() { p.StopAll(); close(done) }()
-	<-task.ctx.Done()
-	if err := p.Start(2, func(stop <-chan struct{}) { <-stop }); err == nil {
+	<-cancelled
+	if err := p.Start(t.Context(), 2, waitForCancel); err == nil {
 		t.Error("registration during StopAll succeeded")
 	}
 	select {
@@ -94,11 +95,20 @@ func TestPoolLimitsAndCancellation(t *testing.T) {
 	p := New()
 	defer p.StopAll()
 	for i := range MaxTasks {
-		if err := p.Start(uintptr(i), func(stop <-chan struct{}) { <-stop }); err != nil {
+		if err := p.Start(t.Context(), uintptr(i), waitForCancel); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := p.Start(MaxTasks, func(<-chan struct{}) {}); err == nil {
+	if err := p.Start(t.Context(), MaxTasks, func(context.Context) {}); err == nil {
 		t.Fatal("task limit exceeded")
+	}
+}
+
+func TestPoolRejectsCancelledParent(t *testing.T) {
+	p := New()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := p.Start(ctx, 1, waitForCancel); err == nil {
+		t.Fatal("task started for a cancelled attachment")
 	}
 }

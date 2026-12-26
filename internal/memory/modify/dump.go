@@ -2,6 +2,7 @@ package modify
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -69,18 +70,24 @@ func DumpRegion(drv driver.Driver, pid int, addr uintptr, size int, path string)
 		return fmt.Errorf("dump 0x%x: %w", addr, err)
 	}
 
+	return writeFile(path, func(w *bufio.Writer) {
+		for offset := 0; offset < len(data); offset += dumpLineWidth {
+			end := min(offset+dumpLineWidth, len(data))
+			writeHexLine(w, addr+uintptr(offset), data[offset:end])
+		}
+	})
+}
+
+// writeFile creates path from what write buffers. A bufio.Writer keeps its
+// first error, so write can ignore errors and leave them to Flush.
+func writeFile(path string, write func(*bufio.Writer)) error {
 	f, err := os.Create(path)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
-
 	w := bufio.NewWriter(f)
-	for offset := 0; offset < len(data); offset += dumpLineWidth {
-		end := min(offset+dumpLineWidth, len(data))
-		writeHexLine(w, addr+uintptr(offset), data[offset:end])
-	}
-	return w.Flush()
+	write(w)
+	return errors.Join(w.Flush(), f.Close())
 }
 
 // writeHexLine renders one padded, column-aligned dump row. The padding and

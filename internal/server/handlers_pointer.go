@@ -3,96 +3,77 @@ package server
 import (
 	"net/http"
 
+	"memdroid/internal/app"
 	"memdroid/internal/memory/pointer"
 )
 
-func (h *handler) pointerScan(w http.ResponseWriter, r *http.Request) {
-	target, ok := h.requireTarget(w)
-	if !ok {
-		return
-	}
-	pid := target.PID
-	req, ok := decodeJSON[struct {
+func (h *handler) pointerScan(r *http.Request, target app.Target) (any, error) {
+	req, err := decodeJSON[struct {
 		Addr      string `json:"addr"`
 		MaxDepth  int    `json:"max_depth"`
 		MaxOffset int    `json:"max_offset"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
-	addr, ok := requireAddr(w, req.Addr)
-	if !ok {
-		return
+	addr, err := parseAddr(req.Addr)
+	if err != nil {
+		return nil, err
 	}
 	if req.MaxOffset < 0 {
-		writeError(w, http.StatusBadRequest, "max_offset must not be negative")
-		return
+		return nil, badRequestf("max_offset must not be negative")
 	}
-	result, err := pointer.Scan(target.Driver, pid, addr, req.MaxDepth, uintptr(req.MaxOffset))
+	result, err := pointer.Scan(target.Driver, target.PID, addr, req.MaxDepth, uintptr(req.MaxOffset))
 	if err != nil {
-		serverError(w, "pointer scan", err)
-		return
+		return nil, failed("pointer scan", err)
 	}
 
-	type chainJSON struct {
+	type entry struct {
 		Base       hexAddr `json:"base"`
 		Label      string  `json:"label"`
 		BaseOffset hexAddr `json:"base_offset"`
 		Offsets    []int64 `json:"offsets"`
 		Path       string  `json:"path"`
 	}
-	out := make([]chainJSON, len(result.Chains))
-	for i, c := range result.Chains {
-		out[i] = chainJSON{
+	chains := convert(result.Chains, func(c pointer.Chain) entry {
+		return entry{
 			Base:       hexAddr(c.BaseAddr),
 			Label:      c.BaseLabel,
 			BaseOffset: hexAddr(c.BaseOffset),
 			Offsets:    c.Offsets,
 			Path:       pointer.FormatChain(c),
 		}
-	}
-	writeJSON(w, map[string]any{"target": hexAddr(addr), "chains": out})
+	})
+	return fields{"target": hexAddr(addr), "chains": chains}, nil
 }
 
-func (h *handler) pointerResolve(w http.ResponseWriter, r *http.Request) {
-	target, ok := h.requireTarget(w)
-	if !ok {
-		return
-	}
-	pid := target.PID
-	req, ok := decodeJSON[struct {
+func (h *handler) pointerResolve(r *http.Request, target app.Target) (any, error) {
+	req, err := decodeJSON[struct {
 		Label      string  `json:"label"`
 		BaseOffset string  `json:"base_offset"`
 		Offsets    []int64 `json:"offsets"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
 	if req.Label == "" || len(req.Offsets) == 0 {
-		writeError(w, http.StatusBadRequest, "label and offsets required")
-		return
+		return nil, badRequestf("label and offsets required")
 	}
-	var baseOffset uintptr
+	chain := pointer.Chain{BaseLabel: req.Label, Offsets: req.Offsets}
 	if req.BaseOffset != "" {
-		if baseOffset, ok = requireAddr(w, req.BaseOffset); !ok {
-			return
+		if chain.BaseOffset, err = parseAddr(req.BaseOffset); err != nil {
+			return nil, err
 		}
 	}
-	chain := pointer.Chain{
-		BaseLabel:  req.Label,
-		BaseOffset: baseOffset,
-		Offsets:    req.Offsets,
-	}
-	resolved, err := pointer.ResolveChain(target.Driver, pid, chain)
+	resolved, err := pointer.ResolveChain(target.Driver, target.PID, chain)
 	if err != nil {
-		serverError(w, "resolve chain", err)
-		return
+		return nil, failed("resolve chain", err)
 	}
-	writeJSON(w, map[string]any{
+	return fields{
 		"resolved":    hexAddr(resolved),
-		"label":       req.Label,
-		"base_offset": hexAddr(baseOffset),
-		"offsets":     req.Offsets,
+		"label":       chain.BaseLabel,
+		"base_offset": hexAddr(chain.BaseOffset),
+		"offsets":     chain.Offsets,
 		"path":        pointer.FormatChain(chain),
-	})
+	}, nil
 }

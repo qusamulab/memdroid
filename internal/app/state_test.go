@@ -56,6 +56,17 @@ func mustCapture(t *testing.T, s *State) Target {
 	return target
 }
 
+// seedSession replaces the active session as if a scan had found saved's
+// candidates.
+func seedSession(s *State, saved search.Saved) *search.Session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	saved.PID, saved.Identity = s.pid, s.attached[s.pid].identity
+	s.session = search.Restore(saved)
+	s.session.SetDriver(s.target)
+	return s.session
+}
+
 // --- concurrency ---
 
 // TestStateConcurrentAccess exercises every mutating and reading path from many

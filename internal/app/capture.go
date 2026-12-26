@@ -1,7 +1,7 @@
 package app
 
 import (
-	"fmt"
+	"errors"
 
 	"memdroid/internal/driver"
 	"memdroid/internal/memory/search"
@@ -16,11 +16,13 @@ type Target struct {
 	ValueType search.ValueType
 }
 
+// Capture fails when no process is attached. It creates the session if loading
+// a file without candidates cleared it.
 func (s *State) Capture() (Target, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pid <= 0 || s.target == nil || s.target.Context().Err() != nil {
-		return Target{}, fmt.Errorf("not attached")
+		return Target{}, errors.New("not attached")
 	}
 	if s.session == nil {
 		s.newSessionLocked()

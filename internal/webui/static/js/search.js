@@ -1,38 +1,35 @@
 import { api } from "./api.js";
-import { log, showPanel } from "./ui.js";
 import { refreshStatus } from "./status.js";
+import { byId, inputText, log, report, showPanel } from "./ui.js";
 
 export async function setType() {
-  const type = document.getElementById("value-type").value;
-  const result = await api("/search/type", { type });
-  log(
-    result.error ||
-      `Value type changed to ${type}. Previous candidates cleared.`,
-    !result.error,
+  const type = byId("value-type").value;
+  report(
+    await api("/search/type", { type }),
+    `Value type changed to ${type}. Previous candidates cleared.`,
   );
   await refreshStatus(true);
 }
 
 export function regionChanged() {
-  document.getElementById("custom-region").hidden =
-    document.getElementById("search-region").value !== "custom";
+  byId("custom-region").hidden = byId("search-region").value !== "custom";
 }
 
 export async function searchValue() {
-  const value = document.getElementById("search-val").value.trim();
+  const value = inputText("search-val");
   if (!value) {
     log("Enter a value to search for.", false);
     return;
   }
-  const region = document.getElementById("search-region").value;
+  const region = byId("search-region").value;
   const body = {
     value,
-    type: document.getElementById("value-type").value,
+    type: byId("value-type").value,
     region,
   };
   if (region === "custom") {
-    body.region_start = document.getElementById("region-start").value.trim();
-    body.region_end = document.getElementById("region-end").value.trim();
+    body.region_start = inputText("region-start");
+    body.region_end = inputText("region-end");
   }
   await presentResults(await api("/search/value", body));
 }
@@ -40,7 +37,7 @@ export async function searchValue() {
 export async function filter(mode) {
   const body = { mode };
   if (mode === "value") {
-    body.value = document.getElementById("filter-val").value.trim();
+    body.value = inputText("filter-val");
     if (!body.value) {
       log("Enter the current value to filter by.", false);
       return;
@@ -54,16 +51,15 @@ export function filterExact() {
 }
 
 export async function searchReset() {
-  const result = await api("/search/reset", {});
-  log(
-    result.error || "Search cleared. Start a new scan when ready.",
-    !result.error,
+  report(
+    await api("/search/reset", {}),
+    "Search cleared. Start a new scan when ready.",
   );
   await refreshStatus(true);
 }
 
 export async function searchPattern() {
-  const pattern = document.getElementById("pattern-val").value.trim();
+  const pattern = inputText("pattern-val");
   if (!pattern) {
     log("Enter a byte pattern, such as FF 00 ?? 01.", false);
     return;
@@ -72,7 +68,7 @@ export async function searchPattern() {
 }
 
 export async function searchString() {
-  const value = document.getElementById("string-val").value;
+  const value = byId("string-val").value;
   if (!value) {
     log("Enter text to search for.", false);
     return;
@@ -80,7 +76,7 @@ export async function searchString() {
   await presentResults(
     await api("/search/string", {
       value,
-      encoding: document.getElementById("string-enc").value,
+      encoding: byId("string-enc").value,
     }),
   );
 }
@@ -98,19 +94,19 @@ async function presentResults(result) {
   );
   await refreshStatus(true);
   // Filtering stays on the search panel so repeated refinement takes one click.
-  document.getElementById("search-summary").hidden = false;
+  byId("search-summary").hidden = false;
   if (!count)
-    document.getElementById("search-summary-text").textContent =
+    byId("search-summary-text").textContent =
       "No matches. Adjust the value or memory region and try again.";
   document.dispatchEvent(new CustomEvent("candidateschanged"));
 }
 
 export function prefillSearch(start, end) {
   showPanel("search");
-  document.getElementById("search-region").value = "custom";
-  document.getElementById("region-start").value = start;
-  document.getElementById("region-end").value = end;
+  byId("search-region").value = "custom";
+  byId("region-start").value = start;
+  byId("region-end").value = end;
   regionChanged();
-  document.getElementById("search-val").focus();
+  byId("search-val").focus();
   log(`Search range selected: ${start} – ${end}`);
 }

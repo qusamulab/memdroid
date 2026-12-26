@@ -3,46 +3,32 @@ package server
 import (
 	"net/http"
 
+	"memdroid/internal/app"
 	"memdroid/internal/memory/watch"
 )
 
-func (h *handler) watchAdd(w http.ResponseWriter, r *http.Request) {
-	target, ok := h.requireTarget(w)
-	if !ok {
-		return
-	}
-	pid := target.PID
-	req, ok := decodeJSON[struct {
+func (h *handler) watchAdd(r *http.Request, target app.Target) (any, error) {
+	req, err := decodeJSON[struct {
 		Addr       string `json:"addr"`
 		IntervalMs int    `json:"interval_ms"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
-	addr, ok := requireAddr(w, req.Addr)
-	if !ok {
-		return
+	addr, err := parseAddr(req.Addr)
+	if err != nil {
+		return nil, err
 	}
-	interval, ok := requireDuration(w, req.IntervalMs, watch.DefaultPollInterval)
-	if !ok {
-		return
+	interval, err := parseInterval(req.IntervalMs, watch.DefaultPollInterval)
+	if err != nil {
+		return nil, err
 	}
-	vt := target.ValueType
-	if err := h.state.Watcher.Watch(target.Driver, pid, addr, vt, interval); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+	if err := h.state.Watcher.Watch(target.Driver, target.PID, addr, target.ValueType, interval); err != nil {
+		return nil, badRequest(err)
 	}
-	writeOK(w, map[string]any{
+	return success(fields{
 		"addr":        hexAddr(addr),
-		"value_type":  vt.String(),
+		"value_type":  target.ValueType.String(),
 		"interval_ms": interval.Milliseconds(),
-	})
-}
-
-func (h *handler) watchRemove(w http.ResponseWriter, r *http.Request) {
-	removeAddress(w, r, h.state.Watcher.Unwatch)
-}
-
-func (h *handler) watchList(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, hexAddrs(h.state.Watcher.List()))
+	}), nil
 }

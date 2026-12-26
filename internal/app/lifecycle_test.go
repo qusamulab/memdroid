@@ -90,7 +90,7 @@ func TestLoadRejectsWrongProcessWithoutPartialPublication(t *testing.T) {
 	if err := s.Attach(1, "first"); err != nil {
 		t.Fatal(err)
 	}
-	s.GetSession().SetCandidatesAs(search.TypeInt32, map[uintptr][]byte{0x1000: {7, 0, 0, 0}})
+	seedSession(s, search.Saved{Candidates: map[uintptr][]byte{0x1000: {7, 0, 0, 0}}})
 	s.GetBookmarks().Add(0x1000, "saved", search.TypeInt32)
 	path := filepath.Join(t.TempDir(), "session.json")
 	if err := s.Save(path); err != nil {
@@ -204,7 +204,7 @@ func TestLoadRejectsPIDReuseAndDeviceChanges(t *testing.T) {
 	if err := s.Attach(1, "app"); err != nil {
 		t.Fatal(err)
 	}
-	s.GetSession().SetCandidates(map[uintptr][]byte{0x1000: {7, 0, 0, 0}})
+	seedSession(s, search.Saved{Candidates: map[uintptr][]byte{0x1000: {7, 0, 0, 0}}})
 	path := filepath.Join(t.TempDir(), "session.json")
 	if err := s.Save(path); err != nil {
 		t.Fatal(err)

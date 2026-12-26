@@ -4,33 +4,40 @@ package poller
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
 )
 
-const MaxTasks = 128
+const (
+	// MaxTasks bounds the registered tasks per pool.
+	MaxTasks = 128
+	// maxConcurrentIO bounds the ticks a pool runs at once.
+	maxConcurrentIO = 8
+)
 
 type task struct {
-	ctx    context.Context
 	cancel context.CancelFunc
-	done   chan struct{}
+	done   chan struct{} // closed once the worker has exited
 }
+
+// Pool runs background tasks keyed by memory address.
 type Pool struct {
 	mu       sync.Mutex
 	tasks    map[uintptr]*task
-	stopping int
+	stopping int // StopAll calls in progress; new tasks are rejected meanwhile
 	io       chan struct{}
 }
 
-func New() *Pool { return &Pool{tasks: make(map[uintptr]*task), io: make(chan struct{}, 8)} }
-func (p *Pool) Start(key uintptr, run func(<-chan struct{})) error {
-	return p.StartContext(context.Background(), key, func(ctx context.Context) { run(ctx.Done()) })
+func New() *Pool {
+	return &Pool{tasks: make(map[uintptr]*task), io: make(chan struct{}, maxConcurrentIO)}
 }
 
-// StartContext inherits the attachment lifetime. Completed tasks remove their
-// own registration, while Stop keeps the key reserved until the worker exits.
-func (p *Pool) StartContext(parent context.Context, key uintptr, run func(context.Context)) error {
+// Start runs a task whose context inherits the parent's lifetime. A completed
+// task removes its own registration, while Stop keeps the key reserved until
+// the worker exits.
+func (p *Pool) Start(parent context.Context, key uintptr, run func(context.Context)) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := parent.Err(); err != nil {
@@ -46,14 +53,24 @@ func (p *Pool) StartContext(parent context.Context, key uintptr, run func(contex
 		return fmt.Errorf("background task limit (%d) reached", MaxTasks)
 	}
 	ctx, cancel := context.WithCancel(parent)
-	t := &task{ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	t := &task{cancel: cancel, done: make(chan struct{})}
 	p.tasks[key] = t
 	go func() {
-		defer func() { cancel(); p.mu.Lock(); delete(p.tasks, key); close(t.done); p.mu.Unlock() }()
+		defer p.finish(key, t)
 		run(ctx)
 	}()
 	return nil
 }
+
+func (p *Pool) finish(key uintptr, t *task) {
+	t.cancel()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.tasks, key)
+	close(t.done)
+}
+
+// Stop cancels one task and waits for its worker to exit.
 func (p *Pool) Stop(key uintptr) error {
 	p.mu.Lock()
 	t, ok := p.tasks[key]
@@ -65,41 +82,36 @@ func (p *Pool) Stop(key uintptr) error {
 	<-t.done
 	return nil
 }
+
+// StopAll cancels every task and waits for all workers to exit.
 func (p *Pool) StopAll() {
 	p.mu.Lock()
 	p.stopping++
-	tasks := make([]*task, 0, len(p.tasks))
-	for _, t := range p.tasks {
-		t.cancel()
-		tasks = append(tasks, t)
-	}
+	tasks := slices.Collect(maps.Values(p.tasks))
 	p.mu.Unlock()
+
+	for _, t := range tasks {
+		t.cancel()
+	}
 	for _, t := range tasks {
 		<-t.done
 	}
+
 	p.mu.Lock()
 	p.stopping--
 	p.mu.Unlock()
 }
-func (p *Pool) Has(key uintptr) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	_, ok := p.tasks[key]
-	return ok
-}
+
+// List returns the active keys in ascending order.
 func (p *Pool) List() []uintptr {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	keys := make([]uintptr, 0, len(p.tasks))
-	for k := range p.tasks {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
+	return slices.Sorted(maps.Keys(p.tasks))
 }
 
-// Every bounds simultaneous I/O and checks cancellation again after a tick or
-// a semaphore wait, so cancellation cannot schedule a final unwanted write.
+// Every calls onTick at each interval until ctx is cancelled. It bounds
+// simultaneous I/O and checks cancellation again after a tick or a semaphore
+// wait, so cancellation cannot schedule a final unwanted write.
 func (p *Pool) Every(ctx context.Context, interval time.Duration, onTick func()) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -118,22 +130,5 @@ func (p *Pool) Every(ctx context.Context, interval time.Duration, onTick func())
 			onTick()
 		}
 		<-p.io
-	}
-}
-func EveryTick(interval time.Duration, stop <-chan struct{}, onTick func()) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-stop:
-			return
-		case <-ticker.C:
-		}
-		select {
-		case <-stop:
-			return
-		default:
-			onTick()
-		}
 	}
 }

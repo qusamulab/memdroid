@@ -1,21 +1,14 @@
 import { api } from "./api.js";
-import { log, escHtml, actionArgs, tableMessage } from "./ui.js";
+import { actionArgs, byId, escHtml, renderTable, report } from "./ui.js";
 
 export async function loadBookmarks() {
-  const list = await api("/bookmark/list");
-  const tb = document.getElementById("bm-table");
-  if (list.error) {
-    tableMessage("bm-table", 6, list.error, true);
-    return;
-  }
-  if (!list.length) {
-    tableMessage("bm-table", 6, "No bookmarks");
-    return;
-  }
-  tb.innerHTML = list
-    .map(
-      (b) =>
-        `<tr>
+  renderTable(
+    "bm-table",
+    6,
+    await api("/bookmark/list"),
+    "No bookmarks",
+    (b) =>
+      `<tr>
       <td style="color:var(--text3)">${b.index}</td>
       <td class="addr">${escHtml(b.addr)}</td>
       <td>${escHtml(b.label)}</td>
@@ -23,26 +16,27 @@ export async function loadBookmarks() {
       <td class="val">${escHtml(b.value)}</td>
       <td><button class="btn sm danger" data-click="bmRemove" data-args="${actionArgs(b.index)}">✕</button></td>
     </tr>`,
-    )
-    .join("");
+  );
 }
+
 export async function bmAdd() {
-  const r = await api("/bookmark/add", {
-    addr: document.getElementById("bm-addr").value,
-    label: document.getElementById("bm-label").value,
+  const result = await api("/bookmark/add", {
+    addr: byId("bm-addr").value,
+    label: byId("bm-label").value,
   });
-  log(r.error || "Bookmark added", !r.error);
+  report(result, "Bookmark added");
   await loadBookmarks();
 }
-export async function bmRemove(idx) {
-  const r = await api("/bookmark/remove", { index: idx });
-  log(r.error || "Removed", !r.error);
+
+export async function bmRemove(index) {
+  report(await api("/bookmark/remove", { index }), "Removed");
   await loadBookmarks();
 }
+
 export async function bmModifyAll() {
-  const r = await api("/bookmark/modify-all", {
-    value: document.getElementById("bm-modval").value,
+  const result = await api("/bookmark/modify-all", {
+    value: byId("bm-modval").value,
   });
-  log(r.error || `Modified ${r.count} bookmarks`, !r.error);
+  report(result, `Modified ${result.count} bookmarks`);
   await loadBookmarks();
 }

@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 
+	"memdroid/internal/app"
 	"memdroid/internal/driver"
 )
 
@@ -13,129 +14,105 @@ type processEntry struct {
 }
 
 func processEntries(procs []driver.ProcessInfo) []processEntry {
-	out := make([]processEntry, len(procs))
-	for i, p := range procs {
-		out[i] = processEntry{PID: p.PID, Name: p.Name}
-	}
-	return out
+	return convert(procs, func(p driver.ProcessInfo) processEntry {
+		return processEntry{PID: p.PID, Name: p.Name}
+	})
 }
 
-func (h *handler) processList(w http.ResponseWriter, _ *http.Request) {
+func (h *handler) processList(*http.Request) (any, error) {
 	procs, err := h.state.GetDriver().ListProcesses()
 	if err != nil {
-		serverError(w, "list processes", err)
-		return
+		return nil, failed("list processes", err)
 	}
-	writeJSON(w, processEntries(procs))
+	return processEntries(procs), nil
 }
 
-func (h *handler) processSearch(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
+func (h *handler) processSearch(r *http.Request) (any, error) {
+	req, err := decodeJSON[struct {
 		Name string `json:"name"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
 	if req.Name == "" {
-		writeError(w, http.StatusBadRequest, "name required")
-		return
+		return nil, badRequestf("name required")
 	}
 	matches, err := h.state.FindProcessByName(req.Name)
 	if err != nil {
-		serverError(w, "search processes", err)
-		return
+		return nil, failed("search processes", err)
 	}
-	writeJSON(w, processEntries(matches))
+	return processEntries(matches), nil
 }
 
-func (h *handler) processAttach(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
+func (h *handler) processAttach(r *http.Request) (any, error) {
+	req, err := decodeJSON[struct {
 		PID  int    `json:"pid"`
 		Name string `json:"name"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
 	if req.PID <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid pid")
-		return
+		return nil, badRequestf("invalid pid")
 	}
 	if err := h.state.Attach(req.PID, req.Name); err != nil {
-		serverError(w, "attach", err)
-		return
+		return nil, failed("attach", err)
 	}
-	writeOK(w, map[string]any{"pid": req.PID})
+	return success(fields{"pid": req.PID}), nil
 }
 
-func (h *handler) processDetach(w http.ResponseWriter, _ *http.Request) {
-	if _, ok := h.requirePID(w); !ok {
-		return
+func (h *handler) processDetach(*http.Request) (any, error) {
+	if h.state.GetPID() == 0 {
+		return nil, badRequestf("not attached")
 	}
 	detached, next, err := h.state.Detach()
 	if err != nil {
-		serverError(w, "detach", err)
-		return
+		return nil, failed("detach", err)
 	}
-	out := map[string]any{"detached": detached}
+	out := success(fields{"detached": detached})
 	if next.PID != 0 {
 		out["active_pid"] = next.PID
 		out["active_name"] = next.Name
 	}
-	writeOK(w, out)
+	return out, nil
 }
 
-func (h *handler) processAttached(w http.ResponseWriter, _ *http.Request) {
-	procs := h.state.ListAttached()
+func (h *handler) processAttached(*http.Request) (any, error) {
 	active := h.state.GetPID()
 	type entry struct {
 		PID    int    `json:"pid"`
 		Name   string `json:"name"`
 		Active bool   `json:"active"`
 	}
-	out := make([]entry, len(procs))
-	for i, p := range procs {
-		out[i] = entry{PID: p.PID, Name: p.Name, Active: p.PID == active}
-	}
-	writeJSON(w, out)
+	return convert(h.state.ListAttached(), func(p app.AttachedProcess) entry {
+		return entry{PID: p.PID, Name: p.Name, Active: p.PID == active}
+	}), nil
 }
 
 // processSwitch makes an already-attached process the active one.
-func (h *handler) processSwitch(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
+func (h *handler) processSwitch(r *http.Request) (any, error) {
+	req, err := decodeJSON[struct {
 		PID int `json:"pid"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
 	if err := h.state.SwitchProcess(req.PID); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, badRequest(err)
 	}
-	writeOK(w, map[string]any{"pid": req.PID})
+	return success(fields{"pid": req.PID}), nil
 }
 
-func (h *handler) processStop(w http.ResponseWriter, _ *http.Request) {
-	target, ok := h.requireTarget(w)
-	if !ok {
-		return
+func (h *handler) processStop(_ *http.Request, target app.Target) (any, error) {
+	if err := target.Driver.Stop(target.PID); err != nil {
+		return nil, failed("stop", err)
 	}
-	pid := target.PID
-	if err := target.Driver.Stop(pid); err != nil {
-		serverError(w, "stop", err)
-		return
-	}
-	writeOK(w, nil)
+	return success(nil), nil
 }
 
-func (h *handler) processContinue(w http.ResponseWriter, _ *http.Request) {
-	target, ok := h.requireTarget(w)
-	if !ok {
-		return
+func (h *handler) processContinue(_ *http.Request, target app.Target) (any, error) {
+	if err := target.Driver.Continue(target.PID); err != nil {
+		return nil, failed("continue", err)
 	}
-	pid := target.PID
-	if err := target.Driver.Continue(pid); err != nil {
-		serverError(w, "continue", err)
-		return
-	}
-	writeOK(w, nil)
+	return success(nil), nil
 }

@@ -9,23 +9,18 @@ import (
 )
 
 func pointerScan(c *cmd) {
-	addr, ok := c.parseAddr("Target address (hex): ")
+	addr, ok := c.promptAddr("Target address (hex): ")
 	if !ok {
 		return
 	}
-	depthStr := c.prompt("Max depth [default: 5]: ")
+	// Anything that is not a usable number selects the default.
 	maxDepth := pointer.DefaultMaxDepth
-	if depthStr != "" {
-		if v, err := strconv.Atoi(depthStr); err == nil && v > 0 {
-			maxDepth = v
-		}
+	if v, err := strconv.Atoi(c.prompt(fmt.Sprintf("Max depth [default: %d]: ", maxDepth))); err == nil && v > 0 {
+		maxDepth = v
 	}
-	offsetStr := c.prompt(fmt.Sprintf("Max offset [default: 0x%x]: ", pointer.DefaultMaxOffset))
 	maxOffset := uintptr(pointer.DefaultMaxOffset)
-	if offsetStr != "" {
-		if v, err := strconv.ParseUint(offsetStr, 0, 64); err == nil {
-			maxOffset = uintptr(v)
-		}
+	if v, err := strconv.ParseUint(c.prompt(fmt.Sprintf("Max offset [default: 0x%x]: ", maxOffset)), 0, 64); err == nil {
+		maxOffset = uintptr(v)
 	}
 	c.println("Scanning... (this may take a while)")
 	result, err := pointer.Scan(c.Driver, c.PID, addr, maxDepth, maxOffset)

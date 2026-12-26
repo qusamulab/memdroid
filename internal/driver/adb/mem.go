@@ -38,58 +38,45 @@ func (a *ADB) Poke(pid int, addr uintptr, data []byte) error {
 	return nil
 }
 
-// ReadBytes reads exactly n bytes starting at addr using repeated Peek calls
-// in word-sized chunks to minimise round-trips.
-func (a *ADB) ReadBytes(pid int, addr uintptr, n int) ([]byte, error) {
-	const chunkSize = 256 // balance round-trip count vs. dd overhead
-	out := make([]byte, 0, n)
-	for len(out) < n {
-		rem := n - len(out)
-		if rem > chunkSize {
-			rem = chunkSize
-		}
-		b, err := a.Peek(pid, addr+uintptr(len(out)), rem)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, b...)
-	}
-	return out, nil
-}
-
 // ReadRegion reads the entire region [addr, addr+size) with as few adb shell
 // round-trips as possible. Large regions are split into maxRegionChunk-byte
 // pieces so that the base64 payload stays within shell buffer limits.
 func (a *ADB) ReadRegion(pid int, addr uintptr, size int) ([]byte, error) {
-	const maxRegionChunk = 32 * 1024 * 1024 // 32 MB per adb call
+	const maxRegionChunk = 32 << 20 // 32 MiB per adb call
 	out := make([]byte, 0, size)
 	for len(out) < size {
-		rem := size - len(out)
-		if rem > maxRegionChunk {
-			rem = maxRegionChunk
-		}
-		cur := addr + uintptr(len(out))
-		cmd := fmt.Sprintf(
-			"dd if=/proc/%d/mem bs=4096 skip=%d count=%d iflag=skip_bytes,count_bytes 2>/dev/null | base64",
-			pid, cur, rem,
-		)
-		raw, err := a.shellRoot(cmd)
+		want := min(size-len(out), maxRegionChunk)
+		chunk, err := a.readChunk(pid, addr+uintptr(len(out)), want)
 		if err != nil {
-			return nil, fmt.Errorf("read region 0x%x+%d: %w", cur, rem, err)
+			return nil, err
 		}
-		decoded, err := decodeB64(raw)
-		if err != nil {
-			return nil, fmt.Errorf("read region decode 0x%x: %w", cur, err)
-		}
-		if len(decoded) == 0 {
-			return nil, fmt.Errorf("read region 0x%x+%d: empty output (region may be inaccessible or guard page)", cur, rem)
-		}
-		out = append(out, decoded...)
-		if len(decoded) < rem {
+		out = append(out, chunk...)
+		if len(chunk) < want {
 			break // short read — reached end of readable area
 		}
 	}
 	return out, nil
+}
+
+// readChunk reads up to size bytes in one round-trip. Unlike Peek it uses a
+// large dd block size, and a short read is not an error unless it is empty.
+func (a *ADB) readChunk(pid int, addr uintptr, size int) ([]byte, error) {
+	cmd := fmt.Sprintf(
+		"dd if=/proc/%d/mem bs=4096 skip=%d count=%d iflag=skip_bytes,count_bytes 2>/dev/null | base64",
+		pid, addr, size,
+	)
+	raw, err := a.shellRoot(cmd)
+	if err != nil {
+		return nil, fmt.Errorf("read region 0x%x+%d: %w", addr, size, err)
+	}
+	decoded, err := decodeB64(raw)
+	if err != nil {
+		return nil, fmt.Errorf("read region decode 0x%x: %w", addr, err)
+	}
+	if len(decoded) == 0 {
+		return nil, fmt.Errorf("read region 0x%x+%d: empty output (region may be inaccessible or guard page)", addr, size)
+	}
+	return decoded, nil
 }
 
 func decodeB64(raw []byte) ([]byte, error) {

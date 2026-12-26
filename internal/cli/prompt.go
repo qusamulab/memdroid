@@ -10,6 +10,11 @@ import (
 	"memdroid/internal/memory/watch"
 )
 
+// addrLabel prompts for the address most commands act on.
+const addrLabel = "Address (hex): "
+
+// prompt reads one trimmed line. At the end of the input it returns "" and sets
+// eof, which ends the menu loop.
 func (c *Console) prompt(label string) string {
 	c.print(label)
 	s, err := c.in.ReadString('\n')
@@ -37,7 +42,9 @@ func (c *Console) choose(label string, count int) (int, bool) {
 	return n - 1, true
 }
 
-func (c *Console) parseAddr(label string) (uintptr, bool) {
+// promptAddr and the helpers below report invalid input themselves and return
+// ok=false, so callers only have to stop.
+func (c *Console) promptAddr(label string) (uintptr, bool) {
 	v, err := strconv.ParseUint(c.prompt(label), 16, 64)
 	if err != nil {
 		c.println("Invalid address")
@@ -46,7 +53,7 @@ func (c *Console) parseAddr(label string) (uintptr, bool) {
 	return uintptr(v), true
 }
 
-func (c *cmd) parseValue(label string) ([]byte, bool) {
+func (c *cmd) promptValue(label string) ([]byte, bool) {
 	val, err := search.ParseValue(c.prompt(label), c.ValueType)
 	if err != nil {
 		c.println("Invalid value")
@@ -56,7 +63,7 @@ func (c *cmd) parseValue(label string) ([]byte, bool) {
 }
 
 func (c *Console) promptRegion() (uintptr, int, bool) {
-	addr, ok := c.parseAddr("Start address (hex): ")
+	addr, ok := c.promptAddr("Start address (hex): ")
 	if !ok {
 		return 0, 0, false
 	}

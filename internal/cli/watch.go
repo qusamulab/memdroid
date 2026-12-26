@@ -1,7 +1,7 @@
 package cli
 
 func watchAt(c *cmd) {
-	addr, ok := c.parseAddr("Address (hex): ")
+	addr, ok := c.promptAddr(addrLabel)
 	if !ok {
 		return
 	}
@@ -17,7 +17,7 @@ func watchAt(c *cmd) {
 }
 
 func unwatchAt(c *cmd) {
-	addr, ok := c.parseAddr("Address (hex): ")
+	addr, ok := c.promptAddr(addrLabel)
 	if !ok {
 		return
 	}

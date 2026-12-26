@@ -3,6 +3,7 @@ package search
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"sync"
 	"sync/atomic"
 
@@ -31,54 +32,43 @@ type emitFunc func(addr uintptr, val []byte)
 // reports every match through emit. Implementations must not retain buf.
 type scanFunc func(buf []byte, base uintptr, emit emitFunc)
 
-// Search scans all rw memory regions for target and stores results in the session.
-func (s *Session) Search(target []byte) error {
-	return s.SearchFiltered(target, driver.RegionAll, 0, 0)
-}
-
-// SearchFiltered scans memory with a region filter applied.
-func (s *Session) SearchFiltered(target []byte, filter driver.RegionFilter, customStart, customEnd uintptr) error {
-	return s.searchTyped(target, nil, filter, customStart, customEnd)
-}
-
-// SearchTyped keeps request parsing and scan width together without publishing
-// a type change before the scan succeeds.
-func (s *Session) SearchTyped(target []byte, vt ValueType, filter driver.RegionFilter, start, end uintptr) error {
-	return s.searchTyped(target, &vt, filter, start, end)
-}
-func (s *Session) searchTyped(target []byte, requested *ValueType, filter driver.RegionFilter, customStart, customEnd uintptr) error {
+// Search scans the regions accepted by filter for target, encoded as vt, and
+// replaces the session's type and candidates once the scan succeeds.
+func (s *Session) Search(target []byte, vt ValueType, filter driver.RegionFilter) error {
 	op, err := s.begin(false)
 	if err != nil {
 		return err
 	}
 	defer op.finish()
-	pid, vt, drv := op.pid, op.vt, op.drv
-	if requested != nil {
-		vt = *requested
-	}
 
-	regions, err := drv.ReadMapsFiltered(pid, filter, customStart, customEnd)
+	all, err := op.drv.ReadMaps(op.pid)
 	if err != nil {
 		return err
+	}
+	var regions []driver.Region
+	for _, r := range all {
+		if filter.Match(r) {
+			regions = append(regions, r)
+		}
 	}
 
 	// Fixed-width types are scanned on their natural alignment (as Cheat Engine
 	// does); a byte sequence can start anywhere, so it uses stride 1.
-	width, stride := len(target), 1
-	if vt != TypeBytes {
-		width = vt.Size()
-		stride = width
+	width, stride := vt.Size(), vt.Size()
+	if vt == TypeBytes {
+		width, stride = len(target), 1
 	}
-
 	if len(target) == 0 || len(target) != width {
 		return fmt.Errorf("target width does not match the active type")
 	}
-	capCount := min(MaxCandidates, MaxCandidateBytes/width)
-	if capCount == 0 {
+	maxFound := min(MaxCandidates, MaxCandidateBytes/width)
+	if maxFound == 0 {
 		return fmt.Errorf("search value exceeds candidate byte budget")
 	}
-	found := scanRegions(drv, pid, regions, width, equalScan(target, width, stride), newScanLimit(capCount+1))
-	truncated := len(found) > capCount
+
+	// Look for one match past the budget to tell a full result from a cut one.
+	found := scanRegions(op.drv, op.pid, regions, width, equalScan(target, stride), newScanLimit(maxFound+1))
+	truncated := len(found) > maxFound
 	if truncated {
 		for addr := range found {
 			delete(found, addr)
@@ -88,35 +78,38 @@ func (s *Session) searchTyped(target []byte, requested *ValueType, filter driver
 	return op.commit(vt, found, truncated)
 }
 
-// scanLimit caps how many matches a scan collects across all workers. A nil
-// *scanLimit means unlimited.
+// scanLimit caps how many matches a scan collects across all workers.
 type scanLimit struct {
-	max int
+	max int64
 	n   atomic.Int64
 }
 
-func newScanLimit(n int) *scanLimit { return &scanLimit{max: n} }
+func newScanLimit(n int) *scanLimit { return &scanLimit{max: int64(n)} }
 
-func (l *scanLimit) reached() bool {
-	return l != nil && l.max > 0 && l.n.Load() >= int64(l.max)
-}
+func (l *scanLimit) reached() bool { return l.n.Load() >= l.max }
 
-func (l *scanLimit) add(d int) {
-	if l != nil {
-		l.n.Add(int64(d))
+// reserve claims room for one match before it is copied, reporting false once
+// the limit is reached.
+func (l *scanLimit) reserve() bool {
+	for {
+		n := l.n.Load()
+		if n >= l.max {
+			return false
+		}
+		if l.n.CompareAndSwap(n, n+1) {
+			return true
+		}
 	}
 }
 
 // equalScan builds a scanFunc matching target at every stride-aligned offset.
-func equalScan(target []byte, width, stride int) scanFunc {
+func equalScan(target []byte, stride int) scanFunc {
+	width := len(target)
 	return func(buf []byte, base uintptr, emit emitFunc) {
 		// Align to the absolute address rather than to the start of this
 		// buffer, so a chunked read visits the same offsets a single read
 		// would even when a later chunk begins on an unaligned address.
-		start := 0
-		if stride > 1 {
-			start = int((uintptr(stride) - base%uintptr(stride)) % uintptr(stride))
-		}
+		start := int((uintptr(stride) - base%uintptr(stride)) % uintptr(stride))
 		for i := start; i+width <= len(buf); i += stride {
 			if bytes.Equal(buf[i:i+width], target) {
 				emit(base+uintptr(i), buf[i:i+width])
@@ -131,8 +124,8 @@ func equalScan(target []byte, width, stride int) scanFunc {
 // overlap by width-1 bytes so a match straddling a chunk boundary is still
 // found. It is the shared engine behind value, byte-sequence and pattern scans.
 //
-// limit may be nil for an unbounded scan; otherwise workers stop once it is
-// reached, so the result may be a prefix of all matches.
+// Workers stop once limit is reached, so the result may be a subset of all
+// matches.
 func scanRegions(drv driver.Driver, pid int, regions []driver.Region, width int, scan scanFunc, limit *scanLimit) map[uintptr][]byte {
 	if width <= 0 {
 		return map[uintptr][]byte{}
@@ -144,40 +137,27 @@ func scanRegions(drv driver.Driver, pid int, regions []driver.Region, width int,
 	sem := make(chan struct{}, scanWorkers)
 
 	for _, r := range regions {
-		size := int(r.End - r.Start)
-		if size < width {
+		if int(r.End-r.Start) < width {
 			continue
 		}
 		if limit.reached() {
 			break
 		}
-		wg.Add(1)
 		sem <- struct{}{}
-		go func(r driver.Region, size int) {
-			defer wg.Done()
+		wg.Go(func() {
 			defer func() { <-sem }()
 
 			local := make(map[uintptr][]byte)
-			emit := func(addr uintptr, val []byte) {
-				if _, exists := local[addr]; exists {
-					return
+			scanRegionChunked(drv, pid, r, width, scan, func(addr uintptr, val []byte) {
+				if _, exists := local[addr]; !exists && limit.reserve() {
+					local[addr] = bytes.Clone(val)
 				}
-				if limit != nil && !limit.reserve() {
-					return
-				}
-				local[addr] = bytes.Clone(val)
-			}
-			scanRegionChunked(drv, pid, r, size, width, scan, emit, limit)
+			}, limit)
 
-			if len(local) == 0 {
-				return
-			}
 			mu.Lock()
-			for addr, val := range local {
-				found[addr] = val
-			}
-			mu.Unlock()
-		}(r, size)
+			defer mu.Unlock()
+			maps.Copy(found, local)
+		})
 	}
 	wg.Wait()
 	return found
@@ -186,7 +166,8 @@ func scanRegions(drv driver.Driver, pid int, regions []driver.Region, width int,
 // scanRegionChunked walks one region in bounded, overlapping pieces. A read
 // failure ends the region: mappings can disappear or contain guard pages, and
 // there is nothing useful to report for the remainder.
-func scanRegionChunked(drv driver.Driver, pid int, r driver.Region, size, width int, scan scanFunc, emit emitFunc, limit *scanLimit) {
+func scanRegionChunked(drv driver.Driver, pid int, r driver.Region, width int, scan scanFunc, emit emitFunc, limit *scanLimit) {
+	size := int(r.End - r.Start)
 	overlap := width - 1
 	for off := 0; off < size; {
 		if limit.reached() || driver.Context(drv).Err() != nil {
@@ -212,20 +193,5 @@ func scanRegionChunked(drv driver.Driver, pid int, r driver.Region, size, width 
 			return // chunk smaller than the overlap; no forward progress possible
 		}
 		off += advance
-	}
-}
-
-func (l *scanLimit) reserve() bool {
-	if l == nil || l.max <= 0 {
-		return true
-	}
-	for {
-		n := l.n.Load()
-		if n >= int64(l.max) {
-			return false
-		}
-		if l.n.CompareAndSwap(n, n+1) {
-			return true
-		}
 	}
 }

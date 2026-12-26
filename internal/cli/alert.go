@@ -3,7 +3,7 @@ package cli
 import "memdroid/internal/memory/watch"
 
 func setAlert(c *cmd) {
-	addr, ok := c.parseAddr("Address (hex): ")
+	addr, ok := c.promptAddr(addrLabel)
 	if !ok {
 		return
 	}
@@ -13,14 +13,13 @@ func setAlert(c *cmd) {
 		c.printf("%v\n", err)
 		return
 	}
-	vt := c.ValueType
 	cfg := watch.AlertConfig{
 		Addr:      addr,
 		Condition: cond,
 		Action:    watch.ActionNotify,
 	}
 	if cond != watch.AlertChanged {
-		threshold, ok := c.parseValue("Threshold value: ")
+		threshold, ok := c.promptValue("Threshold value: ")
 		if !ok {
 			return
 		}
@@ -29,7 +28,7 @@ func setAlert(c *cmd) {
 	action := c.prompt("Action (notify / write) [default: notify]: ")
 	if action == "write" {
 		cfg.Action = watch.ActionWrite
-		writeVal, ok := c.parseValue("Value to write when triggered: ")
+		writeVal, ok := c.promptValue("Value to write when triggered: ")
 		if !ok {
 			return
 		}
@@ -39,7 +38,7 @@ func setAlert(c *cmd) {
 	if !ok {
 		return
 	}
-	if err := c.st.AlertWatcher.WatchWithAlert(c.Driver, c.PID, vt, cfg, interval); err != nil {
+	if err := c.st.AlertWatcher.WatchWithAlert(c.Driver, c.PID, c.ValueType, cfg, interval); err != nil {
 		c.printf("Alert failed: %v\n", err)
 		return
 	}
@@ -47,13 +46,13 @@ func setAlert(c *cmd) {
 }
 
 func removeAlert(c *cmd) {
-	addr, ok := c.parseAddr("Address (hex): ")
+	addr, ok := c.promptAddr(addrLabel)
 	if !ok {
 		return
 	}
 	if err := c.st.AlertWatcher.RemoveAlert(addr); err != nil {
 		c.printf("Remove alert: %v\n", err)
-	} else {
-		c.printf("Alert removed for 0x%x\n", addr)
+		return
 	}
+	c.printf("Alert removed for 0x%x\n", addr)
 }

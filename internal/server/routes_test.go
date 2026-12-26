@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"memdroid/internal/app"
+	"memdroid/internal/driver/drivertest"
 )
 
 func TestOnlyRejectsWrongMethod(t *testing.T) {
@@ -61,7 +64,7 @@ func TestOnlyAllowsCorrectMethod(t *testing.T) {
 }
 
 func TestRoutesAreUniqueAndWellFormed(t *testing.T) {
-	h := &handler{}
+	h := &handler{state: app.NewState(drivertest.New())}
 	seen := make(map[string]bool)
 	for _, rt := range h.routes() {
 		if !strings.HasPrefix(rt.path, "/api/") {

@@ -1,40 +1,36 @@
 import { api } from "./api.js";
-import { escHtml, actionArgs, tableMessage } from "./ui.js";
+import { actionArgs, byId, escHtml, renderTable } from "./ui.js";
 
 let allMaps = [];
+
 export async function loadMaps() {
-  allMaps = await api("/maps");
-  if (allMaps.error) {
-    tableMessage("maps-table", 5, allMaps.error, true);
-    allMaps = [];
-    return;
-  }
-  filterMaps();
+  const maps = await api("/maps");
+  allMaps = maps.error ? [] : maps;
+  if (maps.error) renderMaps(maps);
+  else filterMaps();
 }
-function renderMaps(list) {
-  const tb = document.getElementById("maps-table");
-  if (!list.length) {
-    tableMessage("maps-table", 5, "—");
-    return;
-  }
-  tb.innerHTML = list
-    .map((r) => {
-      const kb = (r.size / 1024).toFixed(0);
-      return `<tr>
+
+function renderMaps(maps) {
+  renderTable(
+    "maps-table",
+    5,
+    maps,
+    "—",
+    (r) => `<tr>
       <td class="addr">${escHtml(r.start)}</td>
       <td class="addr">${escHtml(r.end)}</td>
-      <td style="color:var(--text2)">${kb} KB</td>
+      <td style="color:var(--text2)">${(r.size / 1024).toFixed(0)} KB</td>
       <td>${escHtml(r.name || "[anon]")}</td>
       <td><button class="btn sm" data-click="prefillSearch" data-args="${actionArgs(r.start, r.end)}">Search</button></td>
-    </tr>`;
-    })
-    .join("");
+    </tr>`,
+  );
 }
+
 export function filterMaps() {
-  const q = document.getElementById("maps-filter").value.toLowerCase();
+  const q = byId("maps-filter").value.toLowerCase();
   renderMaps(
     allMaps.filter(
-      (r) => (r.name || "").toLowerCase().includes(q) || r.start.includes(q),
+      (r) => r.name.toLowerCase().includes(q) || r.start.includes(q),
     ),
   );
 }

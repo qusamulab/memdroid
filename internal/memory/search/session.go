@@ -16,18 +16,21 @@ import (
 // result, so concurrent CLI/HTTP access never observes a half-built candidate
 // map.
 type Session struct {
-	revision   uint64
-	invalid    bool
-	busy       bool
-	cancel     context.CancelFunc
-	identity   string
-	truncated  bool
-	mu         sync.Mutex
-	pid        int
+	mu       sync.Mutex
+	pid      int
+	identity string // ties saved candidates to one process lifetime
+	drv      driver.Driver
+
 	valueType  ValueType
-	drv        driver.Driver
 	candidates map[uintptr][]byte
-	active     bool
+	truncated  bool // candidates are only part of all matches
+	active     bool // a scan has completed, even if it found nothing
+
+	// See operation.go.
+	revision uint64
+	invalid  bool
+	busy     bool
+	cancel   context.CancelFunc
 }
 
 func NewSession(pid int, vt ValueType, drv driver.Driver) *Session {
@@ -61,8 +64,7 @@ func (s *Session) SetType(vt ValueType) {
 	s.valueType = vt
 }
 
-// SetDriver rebinds the session to a driver. Used after loading a session from
-// disk, which cannot serialize a live connection.
+// SetDriver rebinds the session to a driver, as after Restore.
 func (s *Session) SetDriver(drv driver.Driver) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -75,15 +77,6 @@ func (s *Session) HasCandidates() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.active && len(s.candidates) > 0
-}
-
-// Searched reports whether a scan has run at all, regardless of how many
-// matches it found. A search that returned nothing is a different situation
-// from never having searched.
-func (s *Session) Searched() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.active
 }
 
 func (s *Session) CandidateCount() int {
@@ -103,28 +96,6 @@ func (s *Session) resetLocked() {
 	s.candidates = nil
 	s.active = false
 	s.truncated = false
-}
-
-// SetCandidates replaces the candidates using the current type.
-func (s *Session) SetCandidates(c map[uintptr][]byte) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.replaceLocked(s.valueType, c)
-}
-
-// SetCandidatesAs replaces the type and candidates in one revision.
-func (s *Session) SetCandidatesAs(vt ValueType, c map[uintptr][]byte) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.replaceLocked(vt, c)
-}
-
-func (s *Session) replaceLocked(vt ValueType, c map[uintptr][]byte) {
-	s.invalidateLocked()
-	s.valueType = vt
-	s.candidates = c
-	s.truncated = false
-	s.active = true
 }
 
 // Summary contains the display fields of a single session revision.
@@ -152,27 +123,38 @@ func (s *Session) Identity() string {
 	return s.identity
 }
 
-func (s *Session) Truncated() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.truncated
+// Saved is the part of a session that survives a restart.
+type Saved struct {
+	PID        int
+	ValueType  ValueType
+	Identity   string
+	Candidates map[uintptr][]byte
+	Truncated  bool
 }
 
-// Export captures type, identity and candidates in one revision.
-func (s *Session) Export() (int, ValueType, string, map[uintptr][]byte, bool) {
+// Export copies the saved fields from a single revision.
+func (s *Session) Export() Saved {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.pid, s.valueType, s.identity, cloneCandidates(s.candidates), s.truncated
+	return Saved{
+		PID:        s.pid,
+		ValueType:  s.valueType,
+		Identity:   s.identity,
+		Candidates: cloneCandidates(s.candidates),
+		Truncated:  s.truncated,
+	}
 }
 
-func (s *Session) SetTruncated(value bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.truncated = value
-}
-
-func (s *Session) Driver() driver.Driver {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.drv
+// Restore rebuilds a session from its saved fields, taking ownership of the
+// candidates. A live connection is not saved, so the caller must bind one with
+// SetDriver before searching.
+func Restore(saved Saved) *Session {
+	return &Session{
+		pid:        saved.PID,
+		valueType:  saved.ValueType,
+		identity:   saved.Identity,
+		candidates: saved.Candidates,
+		truncated:  saved.Truncated,
+		active:     true,
+	}
 }

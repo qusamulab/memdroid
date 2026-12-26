@@ -2,6 +2,7 @@ package search
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -231,11 +232,11 @@ func TestValueTypeNamesRoundTrip(t *testing.T) {
 	}
 }
 
-func TestValueTypeSizeAndIsFixedSize(t *testing.T) {
+func TestValueTypeSize(t *testing.T) {
 	cases := []struct {
-		vt        ValueType
-		size      int
-		fixedSize bool
+		vt    ValueType
+		size  int
+		valid bool
 	}{
 		{TypeInt32, 4, true},
 		{TypeInt64, 8, true},
@@ -243,18 +244,27 @@ func TestValueTypeSizeAndIsFixedSize(t *testing.T) {
 		{TypeFloat64, 8, true},
 		{TypeUint32, 4, true},
 		{TypeUint64, 8, true},
-		{TypeBytes, 0, false},
+		{TypeBytes, 0, true},
 		{ValueType(99), 0, false},
+		{ValueType(-1), 0, false},
 	}
 	for _, c := range cases {
 		t.Run(c.vt.String(), func(t *testing.T) {
 			if got := c.vt.Size(); got != c.size {
 				t.Errorf("Size() = %d, want %d", got, c.size)
 			}
-			if got := c.vt.IsFixedSize(); got != c.fixedSize {
-				t.Errorf("IsFixedSize() = %v, want %v", got, c.fixedSize)
+			if got := c.vt.Valid(); got != c.valid {
+				t.Errorf("Valid() = %v, want %v", got, c.valid)
 			}
 		})
+	}
+}
+
+// State files store the numeric value, so it must never change.
+func TestValueTypeNumbersAreStable(t *testing.T) {
+	want := []string{"int32", "int64", "float32", "float64", "uint32", "uint64", "bytes"}
+	if got := ValueTypeNames(); !slices.Equal(got, want) {
+		t.Errorf("ValueTypeNames() = %v, want %v", got, want)
 	}
 }
 
@@ -331,26 +341,6 @@ func TestCompareValuesAllTypes(t *testing.T) {
 			t.Errorf("CompareValues with an unknown type = %d, want 0", got)
 		}
 	})
-}
-
-func TestEqualBytes(t *testing.T) {
-	cases := []struct {
-		name string
-		a, b []byte
-		want bool
-	}{
-		{"identical", []byte{1, 2}, []byte{1, 2}, true},
-		{"different", []byte{1, 2}, []byte{1, 3}, false},
-		{"different lengths", []byte{1, 2}, []byte{1, 2, 3}, false},
-		{"both empty", nil, []byte{}, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := EqualBytes(c.a, c.b); got != c.want {
-				t.Errorf("EqualBytes(% x, % x) = %v, want %v", c.a, c.b, got, c.want)
-			}
-		})
-	}
 }
 
 func TestParseHexBytes(t *testing.T) {

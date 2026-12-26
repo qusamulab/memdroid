@@ -10,9 +10,9 @@ func dump(c *cmd) {
 	path := c.promptDefault("Output file", modify.DefaultDumpFile)
 	if err := modify.DumpRegion(c.Driver, c.PID, addr, size, path); err != nil {
 		c.printf("Dump failed: %v\n", err)
-	} else {
-		c.printf("Dumped %d bytes from 0x%x to %s\n", size, addr, path)
+		return
 	}
+	c.printf("Dumped %d bytes from 0x%x to %s\n", size, addr, path)
 }
 
 func snapshotDiff(c *cmd) {
@@ -44,23 +44,21 @@ func snapshotDiff(c *cmd) {
 		return
 	}
 	c.printf("Found %d changed bytes:\n", len(diffs))
-	shown := 0
-	for _, d := range diffs {
+	for _, d := range diffs[:min(len(diffs), maxRows)] {
 		c.printf("  0x%x (+0x%x): 0x%02x -> 0x%02x\n", d.Addr, d.Offset, d.Before, d.After)
-		shown++
-		if shown >= maxRows {
-			c.printf("  ... (%d total)\n", len(diffs))
-			break
-		}
+	}
+	if len(diffs) >= maxRows {
+		c.printf("  ... (%d total)\n", len(diffs))
 	}
 	path := c.prompt("Save diff to file [empty = skip]: ")
-	if path != "" {
-		if err := modify.WriteDiff(diffs, addr, path); err != nil {
-			c.printf("Write failed: %v\n", err)
-		} else {
-			c.printf("Diff saved to %s\n", path)
-		}
+	if path == "" {
+		return
 	}
+	if err := modify.WriteDiff(diffs, addr, path); err != nil {
+		c.printf("Write failed: %v\n", err)
+		return
+	}
+	c.printf("Diff saved to %s\n", path)
 }
 
 func showMaps(c *cmd) {

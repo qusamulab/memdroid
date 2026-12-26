@@ -3,56 +3,43 @@ package server
 import (
 	"net/http"
 
+	"memdroid/internal/app"
 	"memdroid/internal/memory/modify"
 )
 
-const maxSnapshotBytes = 16 << 20
+// maxSnapshotRegionBytes bounds one snapshot; app.State bounds their total.
+const maxSnapshotRegionBytes = 16 << 20
 
-func (h *handler) snapshotTake(w http.ResponseWriter, r *http.Request) {
-	target, ok := h.requireTarget(w)
-	if !ok {
-		return
-	}
-	pid := target.PID
-	addr, size, ok := h.decodeRegionRequest(w, r)
-	if !ok {
-		return
-	}
-	data, err := target.Driver.ReadRegion(pid, addr, size)
+func (h *handler) snapshotTake(r *http.Request, target app.Target) (any, error) {
+	addr, size, err := decodeSnapshotRegion(r)
 	if err != nil {
-		serverError(w, "read region", err)
-		return
+		return nil, err
+	}
+	data, err := target.Driver.ReadRegion(target.PID, addr, size)
+	if err != nil {
+		return nil, failed("read region", err)
 	}
 	if err := h.state.SetSnapshotFor(target, addr, data); err != nil {
-		writeError(w, http.StatusConflict, err.Error())
-		return
+		return nil, conflict(err)
 	}
-	writeOK(w, map[string]any{"addr": hexAddr(addr), "size": len(data)})
+	return success(fields{"addr": hexAddr(addr), "size": len(data)}), nil
 }
 
-func (h *handler) snapshotDiff(w http.ResponseWriter, r *http.Request) {
-	target, ok := h.requireTarget(w)
-	if !ok {
-		return
-	}
-	pid := target.PID
-	addr, size, ok := h.decodeRegionRequest(w, r)
-	if !ok {
-		return
+func (h *handler) snapshotDiff(r *http.Request, target app.Target) (any, error) {
+	addr, size, err := decodeSnapshotRegion(r)
+	if err != nil {
+		return nil, err
 	}
 	prev, err := h.state.SnapshotFor(target, addr)
 	if err != nil {
-		writeError(w, http.StatusConflict, err.Error())
-		return
+		return nil, conflict(err)
 	}
 	if prev == nil {
-		writeError(w, http.StatusBadRequest, "no snapshot taken for this address — call /api/snapshot/take first")
-		return
+		return nil, badRequestf("no snapshot taken for this address — call /api/snapshot/take first")
 	}
-	cur, err := target.Driver.ReadRegion(pid, addr, size)
+	cur, err := target.Driver.ReadRegion(target.PID, addr, size)
 	if err != nil {
-		serverError(w, "read region", err)
-		return
+		return nil, failed("read region", err)
 	}
 
 	diffs, err := modify.DiffSnapshots(
@@ -60,8 +47,7 @@ func (h *handler) snapshotDiff(w http.ResponseWriter, r *http.Request) {
 		&modify.Snapshot{Addr: addr, Data: cur},
 	)
 	if err != nil {
-		serverError(w, "diff", err)
-		return
+		return nil, failed("diff", err)
 	}
 
 	type entry struct {
@@ -70,29 +56,24 @@ func (h *handler) snapshotDiff(w http.ResponseWriter, r *http.Request) {
 		Before int     `json:"before"`
 		After  int     `json:"after"`
 	}
-	out := make([]entry, len(diffs))
-	for i, d := range diffs {
-		out[i] = entry{Addr: hexAddr(d.Addr), Offset: d.Offset, Before: int(d.Before), After: int(d.After)}
-	}
-	writeJSON(w, map[string]any{"total": len(out), "diffs": out})
+	out := convert(diffs, func(d modify.DiffEntry) entry {
+		return entry{Addr: hexAddr(d.Addr), Offset: d.Offset, Before: int(d.Before), After: int(d.After)}
+	})
+	return fields{"total": len(out), "diffs": out}, nil
 }
 
-// decodeRegionRequest reads the {addr, size} body shared by the snapshot
+// decodeSnapshotRegion reads the {addr, size} body shared by the snapshot
 // endpoints.
-func (h *handler) decodeRegionRequest(w http.ResponseWriter, r *http.Request) (uintptr, int, bool) {
-	req, ok := decodeJSON[struct {
+func decodeSnapshotRegion(r *http.Request) (addr uintptr, size int, err error) {
+	req, err := decodeJSON[struct {
 		Addr string `json:"addr"`
 		Size int    `json:"size"`
-	}](w, r)
-	if !ok {
-		return 0, 0, false
+	}](r)
+	if err != nil {
+		return 0, 0, err
 	}
-	addr, ok := requireAddr(w, req.Addr)
-	if !ok {
-		return 0, 0, false
+	if addr, err = parseAddr(req.Addr); err != nil {
+		return 0, 0, err
 	}
-	if !requireSize(w, req.Size, maxSnapshotBytes) {
-		return 0, 0, false
-	}
-	return addr, req.Size, true
+	return addr, req.Size, checkSize(req.Size, maxSnapshotRegionBytes)
 }

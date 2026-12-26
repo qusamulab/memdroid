@@ -87,13 +87,6 @@ func (h *Hub) CloseAll() {
 	}
 }
 
-// Count returns the number of connected clients.
-func (h *Hub) Count() int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return len(h.clients)
-}
-
 func (h *Hub) snapshot() []*websocket.Conn {
 	h.mu.Lock()
 	defer h.mu.Unlock()

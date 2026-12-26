@@ -1,8 +1,12 @@
 package server
 
-import "net/http"
+import (
+	"net/http"
 
-func (h *handler) bookmarkList(w http.ResponseWriter, _ *http.Request) {
+	"memdroid/internal/app"
+)
+
+func (h *handler) bookmarkList(*http.Request) (any, error) {
 	bl := h.state.GetBookmarks()
 	entries := bl.Entries()
 	// Bookmarks are visible while detached, with unknown values.
@@ -26,79 +30,70 @@ func (h *handler) bookmarkList(w http.ResponseWriter, _ *http.Request) {
 			Value: vals[b.Addr],
 		}
 	}
-	writeJSON(w, out)
+	return out, nil
 }
 
-func (h *handler) bookmarkAdd(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
+func (h *handler) bookmarkAdd(r *http.Request) (any, error) {
+	req, err := decodeJSON[struct {
 		Addr  string `json:"addr"`
 		Label string `json:"label"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
-	addr, ok := requireAddr(w, req.Addr)
-	if !ok {
-		return
+	addr, err := parseAddr(req.Addr)
+	if err != nil {
+		return nil, err
 	}
 	h.state.GetBookmarks().Add(addr, req.Label, h.state.GetValueType())
-	writeOK(w, map[string]any{"addr": hexAddr(addr)})
+	return success(fields{"addr": hexAddr(addr)}), nil
 }
 
-func (h *handler) bookmarkRemove(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
+func (h *handler) bookmarkRemove(r *http.Request) (any, error) {
+	req, err := decodeJSON[struct {
 		Index int `json:"index"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
 	if err := h.state.GetBookmarks().Remove(req.Index); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, badRequest(err)
 	}
-	writeOK(w, nil)
+	return success(nil), nil
 }
 
-func (h *handler) bookmarkModifyAll(w http.ResponseWriter, r *http.Request) {
-	target, ok := h.requireTarget(w)
-	if !ok {
-		return
-	}
-	pid := target.PID
-	req, ok := decodeJSON[struct {
+func (h *handler) bookmarkModifyAll(r *http.Request, target app.Target) (any, error) {
+	req, err := decodeJSON[struct {
 		Value string `json:"value"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
-	vt := target.ValueType
-	val, ok := requireValue(w, req.Value, vt)
-	if !ok {
-		return
+	val, err := parseValue(req.Value, target.ValueType)
+	if err != nil {
+		return nil, err
 	}
-	count := h.state.GetBookmarks().ModifyAll(target.Driver, pid, val, vt)
-	writeOK(w, map[string]any{"count": count})
+	count := h.state.GetBookmarks().ModifyAll(target.Driver, target.PID, val, target.ValueType)
+	return success(fields{"count": count}), nil
 }
 
-func (h *handler) importCT(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
+func (h *handler) importCT(r *http.Request) (any, error) {
+	req, err := decodeJSON[struct {
 		Path string `json:"path"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
 	if req.Path == "" {
-		writeError(w, http.StatusBadRequest, "path required")
-		return
+		return nil, badRequestf("path required")
 	}
-	path, ok := h.resolvePath(w, req.Path, "")
-	if !ok {
-		return
+	path, err := h.resolvePath(req.Path, "")
+	if err != nil {
+		return nil, err
 	}
 	count, err := h.state.GetBookmarks().ImportCT(path)
 	if err != nil {
-		serverError(w, "import CT", err)
-		return
+		return nil, failed("import CT", err)
 	}
-	writeOK(w, map[string]any{"imported": count})
+	return success(fields{"imported": count}), nil
 }

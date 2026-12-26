@@ -1,30 +1,30 @@
 import { api } from "./api.js";
-import { log } from "./ui.js";
+import { byId, inputText, log } from "./ui.js";
+
+function formatLine({ offset, hex, ascii }) {
+  return `${offset.toString(16).padStart(8, "0")}  ${hex.padEnd(47, " ")}  |${ascii}|`;
+}
 
 export async function loadHexdump() {
-  const addr = document.getElementById("hex-addr").value.trim();
-  const size = document.getElementById("hex-size").value.trim() || "256";
+  const addr = inputText("hex-addr");
   if (!addr) {
     log("Address required", false);
     return;
   }
-  const res = await api(
-    `/memory/hexdump?addr=${encodeURIComponent(addr)}&size=${encodeURIComponent(size)}`,
-  );
-  if (res.error) {
-    log(res.error, false);
-    return;
-  }
-  const out = document.getElementById("hex-output");
-  if (!res.hex_lines || !res.hex_lines.length) {
-    out.textContent = "No data";
-    return;
-  }
-  const lines = res.hex_lines.map((l) => {
-    const off = l.offset.toString(16).padStart(8, "0");
-    const hex = l.hex.padEnd(47, " ");
-    return `${off}  ${hex}  |${l.ascii}|`;
+  const query = new URLSearchParams({
+    addr,
+    size: inputText("hex-size") || "256",
   });
-  out.textContent = lines.join("\n");
-  log(`Hex dump loaded: ${res.hex_lines.length} lines`);
+  const result = await api(`/memory/hexdump?${query}`);
+  if (result.error) {
+    log(result.error, false);
+    return;
+  }
+  const lines = result.hex_lines;
+  if (!lines.length) {
+    byId("hex-output").textContent = "No data";
+    return;
+  }
+  byId("hex-output").textContent = lines.map(formatLine).join("\n");
+  log(`Hex dump loaded: ${lines.length} lines`);
 }

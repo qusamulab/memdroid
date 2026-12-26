@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"net/http"
 	"path/filepath"
 	"strings"
 )
@@ -15,16 +14,15 @@ import (
 // unrestricted path would let a remote caller read or overwrite anything the
 // user can — so paths are confined to fileRoot unless the operator explicitly
 // disabled the restriction.
-func (h *handler) resolvePath(w http.ResponseWriter, path, def string) (string, bool) {
+func (h *handler) resolvePath(path, def string) (string, error) {
 	if path == "" {
 		path = def
 	}
 	resolved, err := confine(h.fileRoot, path)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return "", false
+		return "", badRequest(err)
 	}
-	return resolved, true
+	return resolved, nil
 }
 
 // confine resolves path against root and rejects anything that escapes it. An

@@ -1,8 +1,21 @@
-import { escHtml } from "./ui.js";
+import { byId, escHtml, timestamp } from "./ui.js";
 
 export function clearWatch() {
-  document.getElementById("watch-log").innerHTML =
+  byId("watch-log").innerHTML =
     '<div class="empty">Waiting for value changes…</div>';
+}
+
+function showEvent({ kind, addr, prev, cur, condition, triggered }) {
+  const feed = byId("watch-log");
+  feed.querySelector(".empty")?.remove();
+  const line = document.createElement("div");
+  line.className = "watch-event";
+  line.innerHTML =
+    `<span class="wts">${timestamp()}</span><span class="waddr">${escHtml(addr)}</span>` +
+    `<span class="wprev">${escHtml(kind === "alert" ? "⚠ " + condition : prev)}</span>` +
+    `<span class="warrow">${triggered ? "✎" : "→"}</span><span class="wcur">${escHtml(cur)}</span>`;
+  feed.prepend(line);
+  while (feed.children.length > 200) feed.lastChild.remove();
 }
 
 // Recover the live feed after a server restart or a temporary connection loss.
@@ -11,7 +24,7 @@ export function startWatch() {
   let stopped = false;
   let timer;
   let socket;
-  const state = document.getElementById("watch-state");
+  const state = byId("watch-state");
   function connect() {
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
     socket = new WebSocket(`${protocol}//${location.host}/ws/watch`);
@@ -27,17 +40,7 @@ export function startWatch() {
       } catch {
         return;
       }
-      const feed = document.getElementById("watch-log");
-      feed.querySelector(".empty")?.remove();
-      const ts = new Date().toLocaleTimeString("en", { hour12: false });
-      const line = document.createElement("div");
-      line.className = "watch-event";
-      line.innerHTML =
-        `<span class="wts">${ts}</span><span class="waddr">${escHtml(event.addr)}</span>` +
-        `<span class="wprev">${escHtml(event.kind === "alert" ? "⚠ " + event.condition : event.prev)}</span>` +
-        `<span class="warrow">${event.triggered ? "✎" : "→"}</span><span class="wcur">${escHtml(event.cur)}</span>`;
-      feed.prepend(line);
-      while (feed.children.length > 200) feed.lastChild.remove();
+      showEvent(event);
     };
     socket.onclose = () => {
       if (stopped) return;

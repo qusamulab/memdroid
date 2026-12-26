@@ -6,17 +6,17 @@ import "net/http"
 type route struct {
 	method  string
 	path    string
-	handler http.HandlerFunc
+	handler endpoint
 }
 
 // routes returns the full API surface. Keeping it as data rather than a run of
 // mux.HandleFunc calls makes the surface reviewable at a glance and lets tests
 // assert on it.
 func (h *handler) routes() []route {
-	get := func(path string, fn http.HandlerFunc) route {
+	get := func(path string, fn endpoint) route {
 		return route{http.MethodGet, path, fn}
 	}
-	post := func(path string, fn http.HandlerFunc) route {
+	post := func(path string, fn endpoint) route {
 		return route{http.MethodPost, path, fn}
 	}
 
@@ -36,57 +36,57 @@ func (h *handler) routes() []route {
 		post("/api/process/attach", h.processAttach),
 		post("/api/process/detach", h.processDetach),
 		post("/api/process/switch", h.processSwitch),
-		post("/api/process/stop", h.processStop),
-		post("/api/process/continue", h.processContinue),
+		post("/api/process/stop", h.attached(h.processStop)),
+		post("/api/process/continue", h.attached(h.processContinue)),
 
 		// Maps
-		get("/api/maps", h.mapsList),
+		get("/api/maps", h.attached(h.mapsList)),
 
 		// Search
 		get("/api/search/types", h.searchTypes),
 		post("/api/search/type", h.searchSetType),
-		post("/api/search/value", h.searchValue),
-		post("/api/search/pattern", h.searchPattern),
-		post("/api/search/string", h.searchString),
-		post("/api/search/filter", h.searchFilter),
+		post("/api/search/value", h.attached(h.searchValue)),
+		post("/api/search/pattern", h.attached(h.searchPattern)),
+		post("/api/search/string", h.attached(h.searchString)),
+		post("/api/search/filter", h.withCandidates(h.searchFilter)),
 		get("/api/search/candidates", h.searchCandidates),
 		post("/api/search/reset", h.searchReset),
 
 		// Pointer
-		post("/api/pointer/scan", h.pointerScan),
-		post("/api/pointer/resolve", h.pointerResolve),
+		post("/api/pointer/scan", h.attached(h.pointerScan)),
+		post("/api/pointer/resolve", h.attached(h.pointerResolve)),
 
 		// Memory
-		post("/api/memory/modify", h.memoryModify),
-		post("/api/memory/write-string", h.memoryWriteString),
+		post("/api/memory/modify", h.attached(h.memoryModify)),
+		post("/api/memory/write-string", h.attached(h.memoryWriteString)),
 		post("/api/memory/undo", h.memoryUndo),
-		post("/api/memory/freeze", h.memoryFreeze),
+		post("/api/memory/freeze", h.attached(h.memoryFreeze)),
 		post("/api/memory/freeze-interval", h.freezeSetInterval),
-		post("/api/memory/freeze-all", h.memoryFreezeAll),
-		post("/api/memory/unfreeze", h.memoryUnfreeze),
-		get("/api/memory/frozen", h.memoryFrozen),
-		get("/api/memory/hexdump", h.memoryHexdump),
-		post("/api/memory/dump", h.memoryDump),
+		post("/api/memory/freeze-all", h.withCandidates(h.memoryFreezeAll)),
+		post("/api/memory/unfreeze", removeByAddr(h.state.Freezer.Unfreeze)),
+		get("/api/memory/frozen", listAddrs(h.state.Freezer.List)),
+		get("/api/memory/hexdump", h.attached(h.memoryHexdump)),
+		post("/api/memory/dump", h.attached(h.memoryDump)),
 
 		// Watch
-		post("/api/watch/add", h.watchAdd),
-		post("/api/watch/remove", h.watchRemove),
-		get("/api/watch/list", h.watchList),
+		post("/api/watch/add", h.attached(h.watchAdd)),
+		post("/api/watch/remove", removeByAddr(h.state.Watcher.Unwatch)),
+		get("/api/watch/list", listAddrs(h.state.Watcher.List)),
 
 		// Alert
-		post("/api/alert/add", h.alertAdd),
-		post("/api/alert/remove", h.alertRemove),
-		get("/api/alert/list", h.alertList),
+		post("/api/alert/add", h.attached(h.alertAdd)),
+		post("/api/alert/remove", removeByAddr(h.state.AlertWatcher.RemoveAlert)),
+		get("/api/alert/list", listAddrs(h.state.AlertWatcher.List)),
 
 		// Snapshot
-		post("/api/snapshot/take", h.snapshotTake),
-		post("/api/snapshot/diff", h.snapshotDiff),
+		post("/api/snapshot/take", h.attached(h.snapshotTake)),
+		post("/api/snapshot/diff", h.attached(h.snapshotDiff)),
 
 		// Bookmarks
 		get("/api/bookmark/list", h.bookmarkList),
 		post("/api/bookmark/add", h.bookmarkAdd),
 		post("/api/bookmark/remove", h.bookmarkRemove),
-		post("/api/bookmark/modify-all", h.bookmarkModifyAll),
+		post("/api/bookmark/modify-all", h.attached(h.bookmarkModifyAll)),
 
 		// Import
 		post("/api/import/ct", h.importCT),
@@ -98,14 +98,14 @@ func (h *handler) routes() []route {
 }
 
 // only rejects any method other than verb (GET handlers also accept HEAD).
-func only(verb string, fn http.HandlerFunc) http.HandlerFunc {
+func only(verb string, next http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !methodAllowed(verb, r.Method) {
 			w.Header().Set("Allow", allowHeader(verb))
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
-		fn(w, r)
+		next.ServeHTTP(w, r)
 	}
 }
 

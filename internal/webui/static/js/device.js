@@ -1,59 +1,61 @@
 import { api } from "./api.js";
-import { log, escHtml, actionArgs, showPanel, tableMessage } from "./ui.js";
 import { getStatus, refreshStatus } from "./status.js";
+import {
+  actionArgs,
+  escHtml,
+  inputText,
+  log,
+  renderTable,
+  report,
+  showPanel,
+} from "./ui.js";
 
 export async function loadDevices() {
-  const list = await api("/device/list");
-  if (list.error) {
-    tableMessage("device-table", 2, list.error, true);
-    return;
-  }
-  if (!list.length) {
-    tableMessage(
-      "device-table",
-      2,
-      "No devices found. Connect via USB, authorize debugging, and refresh.",
-    );
-    return;
-  }
-  document.getElementById("device-table").innerHTML = list
-    .map(
-      (device) =>
-        `<tr><td class="addr">${escHtml(device.serial)}</td><td><button class="btn sm primary" data-click="selectDevice" data-args="${actionArgs(device.serial)}">${getStatus()?.device === device.serial ? "Selected · Continue →" : "Select device"}</button></td></tr>`,
-    )
-    .join("");
+  const devices = await api("/device/list");
+  const selected = getStatus().device;
+  renderTable(
+    "device-table",
+    2,
+    devices,
+    "No devices found. Connect via USB, authorize debugging, and refresh.",
+    ({ serial }) =>
+      `<tr><td class="addr">${escHtml(serial)}</td><td><button class="btn sm primary" data-click="selectDevice" data-args="${actionArgs(serial)}">${selected === serial ? "Selected · Continue →" : "Select device"}</button></td></tr>`,
+  );
 }
 
 export async function selectDevice(serial) {
-  const result = await api("/device/select", { serial });
-  log(result.error || `Device selected: ${serial}`, !result.error);
+  const ok = report(
+    await api("/device/select", { serial }),
+    `Device selected: ${serial}`,
+  );
   await refreshStatus(true);
-  if (!result.error) showPanel("process");
+  if (ok) showPanel("process");
 }
 
 export async function connectWifi() {
-  const addr = document.getElementById("wifi-addr").value.trim();
+  const addr = inputText("wifi-addr");
   if (!addr) {
     log("Enter the device IP address and ADB port.", false);
     return;
   }
-  const result = await api("/device/connect-wifi", { addr });
-  log(
-    result.error || `Connected: ${addr}. Select the device to continue.`,
-    !result.error,
+  report(
+    await api("/device/connect-wifi", { addr }),
+    `Connected: ${addr}. Select the device to continue.`,
   );
   await refreshStatus(true);
   await loadDevices();
 }
 
 export async function disconnectWifi() {
-  const addr = document.getElementById("wifi-addr").value.trim();
+  const addr = inputText("wifi-addr");
   if (!addr) {
     log("Enter the device address to disconnect.", false);
     return;
   }
-  const result = await api("/device/disconnect-wifi", { addr });
-  log(result.error || `Disconnected: ${addr}`, !result.error);
+  report(
+    await api("/device/disconnect-wifi", { addr }),
+    `Disconnected: ${addr}`,
+  );
   await refreshStatus(true);
   await loadDevices();
 }

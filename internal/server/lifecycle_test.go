@@ -32,7 +32,7 @@ func TestPatternScanCannotCommitAcrossProcessSwitch(t *testing.T) {
 	rec := httptest.NewRecorder()
 	done := make(chan struct{})
 	go func() {
-		h.searchPattern(rec, httptest.NewRequest("POST", "/api/search/pattern", strings.NewReader(`{"pattern":"ab cd"}`)))
+		h.attached(h.searchPattern).ServeHTTP(rec, httptest.NewRequest("POST", "/api/search/pattern", strings.NewReader(`{"pattern":"ab cd"}`)))
 		close(done)
 	}()
 	<-d.started

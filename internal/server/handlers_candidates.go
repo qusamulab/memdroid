@@ -6,61 +6,58 @@ import (
 	"memdroid/internal/memory/search"
 )
 
-const defaultPageSize = 100
+const (
+	defaultPageSize = 100
+	maxPageSize     = 1000
+)
 
-func (h *handler) searchCandidates(w http.ResponseWriter, r *http.Request) {
-	pageSize := min(queryInt(r, "page_size", defaultPageSize, 1), 1000)
+type candidateEntry struct {
+	Addr  hexAddr `json:"addr"`
+	Value string  `json:"value"`
+}
+
+func (h *handler) searchCandidates(r *http.Request) (any, error) {
+	pageSize := min(queryInt(r, "page_size", defaultPageSize, 1), maxPageSize)
 	page := queryInt(r, "page", 0, 0)
 
-	sess := h.state.GetSession()
-	if sess == nil {
-		writeJSON(w, map[string]any{"total": 0, "page": page, "page_size": pageSize, "items": []any{}})
-		return
+	total, items := 0, []candidateEntry{}
+	if sess := h.state.GetSession(); sess != nil {
+		// Format each page with the type from the same session revision.
+		candidates, count, vt := sess.Page(page*pageSize, pageSize)
+		total = count
+		items = convert(candidates, func(c search.Candidate) candidateEntry {
+			return candidateEntry{Addr: hexAddr(c.Addr), Value: search.FormatValue(c.Value, vt)}
+		})
 	}
-
-	// Format each page with the type from the same session revision.
-	candidates, total, vt := sess.TypedPage(page*pageSize, pageSize)
-
-	type entry struct {
-		Addr  hexAddr `json:"addr"`
-		Value string  `json:"value"`
-	}
-	items := make([]entry, len(candidates))
-	for i, c := range candidates {
-		items[i] = entry{Addr: hexAddr(c.Addr), Value: search.FormatValue(c.Value, vt)}
-	}
-
-	writeJSON(w, map[string]any{
+	return fields{
 		"total":     total,
 		"page":      page,
 		"page_size": pageSize,
 		"items":     items,
-	})
+	}, nil
 }
 
-func (h *handler) searchTypes(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, map[string]any{
+func (h *handler) searchTypes(*http.Request) (any, error) {
+	return fields{
 		"types":   search.ValueTypeNames(),
 		"current": h.state.GetValueType().String(),
-	})
+	}, nil
 }
 
-func (h *handler) searchSetType(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
+func (h *handler) searchSetType(r *http.Request) (any, error) {
+	req, err := decodeJSON[struct {
 		Type string `json:"type"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
 	if req.Type == "" {
-		writeError(w, http.StatusBadRequest, "type required")
-		return
+		return nil, badRequestf("type required")
 	}
 	vt, err := search.ParseValueType(req.Type)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, badRequest(err)
 	}
 	h.state.SetValueType(vt)
-	writeOK(w, map[string]any{"value_type": vt.String()})
+	return success(fields{"value_type": vt.String()}), nil
 }

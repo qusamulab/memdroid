@@ -1,60 +1,45 @@
 package server
 
-import "net/http"
+import (
+	"net/http"
 
-func (h *handler) memoryFreeze(w http.ResponseWriter, r *http.Request) {
-	target, ok := h.requireTarget(w)
-	if !ok {
-		return
+	"memdroid/internal/app"
+)
+
+func (h *handler) memoryFreeze(r *http.Request, target app.Target) (any, error) {
+	addr, val, err := decodeAddrValue(r, target.ValueType)
+	if err != nil {
+		return nil, err
 	}
-	pid := target.PID
-	addr, val, ok := decodeAddressValue(w, r, target.ValueType)
-	if !ok {
-		return
+	if err := h.state.Freezer.Freeze(target.Driver, target.PID, addr, val); err != nil {
+		return nil, badRequest(err)
 	}
-	if err := h.state.Freezer.Freeze(target.Driver, pid, addr, val); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeOK(w, map[string]any{"addr": hexAddr(addr)})
+	return success(fields{"addr": hexAddr(addr)}), nil
 }
 
-func (h *handler) freezeSetInterval(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
+func (h *handler) memoryFreezeAll(_ *http.Request, target app.Target) (any, error) {
+	count, err := h.state.Freezer.FreezeAllCandidates(target.Driver, target.Session)
+	if err != nil {
+		return nil, badRequest(err)
+	}
+	return success(fields{"count": count}), nil
+}
+
+func (h *handler) freezeSetInterval(r *http.Request) (any, error) {
+	req, err := decodeJSON[struct {
 		IntervalMs int `json:"interval_ms"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
-	if req.IntervalMs <= 0 {
-		writeError(w, http.StatusBadRequest, "interval_ms must be positive")
-		return
+	// Unlike a watch, there is no default to fall back to.
+	if req.IntervalMs == 0 {
+		return nil, badRequestf("interval_ms must be positive")
 	}
-	interval, ok := requireDuration(w, req.IntervalMs, 0)
-	if !ok {
-		return
+	interval, err := parseInterval(req.IntervalMs, 0)
+	if err != nil {
+		return nil, err
 	}
 	h.state.Freezer.SetInterval(interval)
-	writeOK(w, map[string]any{"interval_ms": req.IntervalMs})
-}
-
-func (h *handler) memoryFreezeAll(w http.ResponseWriter, _ *http.Request) {
-	sess, ok := h.requireSession(w)
-	if !ok {
-		return
-	}
-	count, err := h.state.Freezer.FreezeAllCandidates(sess.Driver(), sess)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeOK(w, map[string]any{"count": count})
-}
-
-func (h *handler) memoryUnfreeze(w http.ResponseWriter, r *http.Request) {
-	removeAddress(w, r, h.state.Freezer.Unfreeze)
-}
-
-func (h *handler) memoryFrozen(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, hexAddrs(h.state.Freezer.List()))
+	return success(fields{"interval_ms": req.IntervalMs}), nil
 }

@@ -4,11 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"memdroid/internal/memory/search"
 )
 
-func TestInvalidSavedSessionDoesNotReplaceBookmarks(t *testing.T) {
+func TestInvalidSavedSessionLoadsNothing(t *testing.T) {
 	for _, session := range []string{
 		`{"pid":1,"value_type":999,"candidates":{}}`,
 		`{"pid":0,"value_type":0,"candidates":{}}`,
@@ -21,13 +19,8 @@ func TestInvalidSavedSessionDoesNotReplaceBookmarks(t *testing.T) {
 			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 				t.Fatal(err)
 			}
-			bl := NewBookmarkList()
-			bl.Add(0x2000, "current", search.TypeInt32)
-			if _, err := LoadState(path, bl); err == nil {
-				t.Fatal("invalid session accepted")
-			}
-			if bl.Entries()[0].Label != "current" {
-				t.Fatal("failed load changed bookmarks")
+			if bookmarks, session, err := LoadState(path); err == nil || bookmarks != nil || session != nil {
+				t.Fatalf("invalid session accepted: %v, %v, %v", bookmarks, session, err)
 			}
 		})
 	}
@@ -37,8 +30,8 @@ func TestLegacyBookmarksRemainReadable(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"version":1,"bookmarks":[{"addr":4096,"label":"saved","vtype":0}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	bl := NewBookmarkList()
-	if _, err := LoadState(path, bl); err != nil || bl.Len() != 1 {
-		t.Fatalf("Load=%v, bookmarks=%d", err, bl.Len())
+	bookmarks, session, err := LoadState(path)
+	if err != nil || len(bookmarks) != 1 || session != nil {
+		t.Fatalf("LoadState = %v, %v, %v; want one bookmark and no session", bookmarks, session, err)
 	}
 }

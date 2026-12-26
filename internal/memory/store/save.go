@@ -13,6 +13,7 @@ import (
 const (
 	stateFilePerms = 0o600
 	stateVersion   = 2
+	maxStateBytes  = 64 << 20
 
 	// DefaultStateFile is the filename used when the CLI or API is asked to
 	// save/load without an explicit path.
@@ -39,31 +40,19 @@ type saveFile struct {
 	Session   *savedSession   `json:"session,omitempty"`
 }
 
-// SaveState serializes bookmarks and the active search session to a JSON file.
-func SaveState(path string, bl *BookmarkList, s *search.Session) error {
+// SaveState serializes bookmarks and the active search session, if any, to a
+// JSON file.
+func SaveState(path string, bookmarks []Bookmark, s *search.Session) error {
 	sf := saveFile{Version: stateVersion}
-
-	for _, b := range bl.Entries() {
+	for _, b := range bookmarks {
 		sf.Bookmarks = append(sf.Bookmarks, savedBookmark{
 			Addr:  uint64(b.Addr),
 			Label: b.Label,
 			VType: int(b.VType),
 		})
 	}
-
-	if s != nil && s.HasCandidates() {
-		pid, vt, identity, snap, truncated := s.Export()
-		sc := &savedSession{
-			PID:        pid,
-			ValueType:  int(vt),
-			Identity:   identity,
-			Truncated:  truncated,
-			Candidates: make(map[string][]byte, len(snap)),
-		}
-		for addr, val := range snap {
-			sc.Candidates["0x"+strconv.FormatUint(uint64(addr), 16)] = val
-		}
-		sf.Session = sc
+	if s != nil {
+		sf.Session = encodeSession(s.Export())
 	}
 
 	data, err := json.MarshalIndent(sf, "", "  ")
@@ -73,81 +62,122 @@ func SaveState(path string, bl *BookmarkList, s *search.Session) error {
 	return os.WriteFile(path, data, stateFilePerms)
 }
 
-// LoadState deserializes bookmarks (into bl, replacing its contents) and returns
-// the saved search session if present. The returned session has a nil Driver;
-// the caller must set it before searching.
-func LoadState(path string, bl *BookmarkList) (*search.Session, error) {
+// LoadState reads the bookmarks and the search session, which is nil when none
+// was saved. The caller must bind a driver to the session before searching.
+func LoadState(path string) ([]Bookmark, *search.Session, error) {
+	sf, err := readStateFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	bookmarks, err := decodeBookmarks(sf.Bookmarks)
+	if err != nil {
+		return nil, nil, err
+	}
+	if sf.Session == nil {
+		return bookmarks, nil, nil
+	}
+	saved, err := decodeSession(sf.Session)
+	if err != nil {
+		return nil, nil, err
+	}
+	return bookmarks, search.Restore(saved), nil
+}
+
+func readStateFile(path string) (saveFile, error) {
+	var sf saveFile
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return sf, err
 	}
 	defer func() { _ = f.Close() }()
-	const maxStateBytes = 64 << 20
 	data, err := io.ReadAll(io.LimitReader(f, maxStateBytes+1))
 	if err != nil {
-		return nil, err
+		return sf, err
 	}
 	if len(data) > maxStateBytes {
-		return nil, fmt.Errorf("state file exceeds 64 MiB")
+		return sf, fmt.Errorf("state file exceeds 64 MiB")
 	}
-
-	var sf saveFile
 	if err := json.Unmarshal(data, &sf); err != nil {
-		return nil, err
+		return sf, err
 	}
 	if sf.Version < 0 || sf.Version > stateVersion {
-		return nil, fmt.Errorf("unsupported state file version %d (expected %d)", sf.Version, stateVersion)
+		return sf, fmt.Errorf("unsupported state file version %d (expected %d)", sf.Version, stateVersion)
 	}
+	return sf, nil
+}
 
-	entries := make([]Bookmark, 0, len(sf.Bookmarks))
-	for _, b := range sf.Bookmarks {
-		if _, err := search.ParseValueType(search.ValueType(b.VType).String()); err != nil {
+func decodeBookmarks(saved []savedBookmark) ([]Bookmark, error) {
+	out := make([]Bookmark, 0, len(saved))
+	for _, b := range saved {
+		vt, err := decodeValueType(b.VType)
+		if err != nil {
 			return nil, err
 		}
-		entries = append(entries, Bookmark{
-			Addr:  uintptr(b.Addr),
-			Label: b.Label,
-			VType: search.ValueType(b.VType),
-		})
+		out = append(out, Bookmark{Addr: uintptr(b.Addr), Label: b.Label, VType: vt})
 	}
+	return out, nil
+}
 
-	if sf.Session == nil {
-		bl.Replace(entries)
-		return nil, nil
+// encodeSession returns nil when there are no candidates worth saving.
+func encodeSession(s search.Saved) *savedSession {
+	if len(s.Candidates) == 0 {
+		return nil
 	}
+	out := &savedSession{
+		PID:        s.PID,
+		ValueType:  int(s.ValueType),
+		Identity:   s.Identity,
+		Truncated:  s.Truncated,
+		Candidates: make(map[string][]byte, len(s.Candidates)),
+	}
+	for addr, val := range s.Candidates {
+		out.Candidates["0x"+strconv.FormatUint(uint64(addr), 16)] = val
+	}
+	return out
+}
 
-	vt := search.ValueType(sf.Session.ValueType)
-	if _, err := search.ParseValueType(vt.String()); err != nil {
-		return nil, err
+// decodeSession checks the same limits a live search enforces, since the file
+// may have been edited or produced elsewhere.
+func decodeSession(s *savedSession) (search.Saved, error) {
+	vt, err := decodeValueType(s.ValueType)
+	if err != nil {
+		return search.Saved{}, err
 	}
-	if sf.Session.PID <= 0 {
-		return nil, fmt.Errorf("saved session PID must be positive")
+	if s.PID <= 0 {
+		return search.Saved{}, fmt.Errorf("saved session PID must be positive")
 	}
-	if len(sf.Session.Candidates) > search.MaxCandidates {
-		return nil, fmt.Errorf("saved candidate count exceeds limit")
+	if len(s.Candidates) > search.MaxCandidates {
+		return search.Saved{}, fmt.Errorf("saved candidate count exceeds limit")
 	}
 	totalBytes := 0
-	cands := make(map[uintptr][]byte, len(sf.Session.Candidates))
-	for key, val := range sf.Session.Candidates {
+	candidates := make(map[uintptr][]byte, len(s.Candidates))
+	for key, val := range s.Candidates {
 		addr, err := strconv.ParseUint(key, 0, 64)
 		if err != nil {
-			return nil, fmt.Errorf("invalid candidate address %q: %w", key, err)
+			return search.Saved{}, fmt.Errorf("invalid candidate address %q: %w", key, err)
 		}
 		if len(val) == 0 || (vt.Size() != 0 && len(val) != vt.Size()) {
-			return nil, fmt.Errorf("invalid candidate width at %s", key)
+			return search.Saved{}, fmt.Errorf("invalid candidate width at %s", key)
 		}
 		totalBytes += len(val)
 		if totalBytes > search.MaxCandidateBytes {
-			return nil, fmt.Errorf("saved candidate bytes exceed limit")
+			return search.Saved{}, fmt.Errorf("saved candidate bytes exceed limit")
 		}
-		cands[uintptr(addr)] = val
+		candidates[uintptr(addr)] = val
 	}
+	return search.Saved{
+		PID:        s.PID,
+		ValueType:  vt,
+		Identity:   s.Identity,
+		Candidates: candidates,
+		Truncated:  s.Truncated,
+	}, nil
+}
 
-	// The driver is not serializable; the caller must rebind it via SetDriver.
-	loaded := search.NewSession(sf.Session.PID, vt, nil)
-	loaded.SetCandidatesAs(vt, cands)
-	loaded.SetIdentity(sf.Session.Identity)
-	loaded.SetTruncated(sf.Session.Truncated)
-	bl.Replace(entries)
-	return loaded, nil
+func decodeValueType(n int) (search.ValueType, error) {
+	vt := search.ValueType(n)
+	if !vt.Valid() {
+		return 0, fmt.Errorf("unknown value type %q", vt)
+	}
+	return vt, nil
 }

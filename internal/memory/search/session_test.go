@@ -1,6 +1,7 @@
 package search
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -45,7 +46,7 @@ func TestSetType(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			s := NewSession(1, c.from, drivertest.New())
-			s.SetCandidates(map[uintptr][]byte{0x1000: {1, 2, 3, 4}})
+			seed(s, map[uintptr][]byte{0x1000: {1, 2, 3, 4}})
 			if !s.HasCandidates() {
 				t.Fatalf("setup: HasCandidates() = false, want true")
 			}
@@ -69,35 +70,9 @@ func TestSetType(t *testing.T) {
 	}
 }
 
-func TestSetCandidatesAs(t *testing.T) {
-	s := NewSession(1, TypeInt32, drivertest.New())
-	s.SetCandidates(map[uintptr][]byte{0x1000: le32(1)})
-
-	// SetCandidatesAs must swap type and candidates atomically: setting the type
-	// first would have discarded the new candidates.
-	s.SetCandidatesAs(TypeBytes, map[uintptr][]byte{0x2000: {0xde, 0xad, 0xbe}})
-
-	if got, want := s.Type(), TypeBytes; got != want {
-		t.Errorf("Type() = %v, want %v", got, want)
-	}
-	if got, want := s.CandidateCount(), 1; got != want {
-		t.Errorf("CandidateCount() = %d, want %d", got, want)
-	}
-	if !s.HasCandidates() {
-		t.Errorf("HasCandidates() = false, want true")
-	}
-	snap := s.Snapshot()
-	if _, ok := snap[0x2000]; !ok {
-		t.Errorf("Snapshot() = %v, want key 0x2000", snap)
-	}
-	if _, ok := snap[0x1000]; ok {
-		t.Errorf("Snapshot() still holds the old candidate at 0x1000")
-	}
-}
-
 func TestReset(t *testing.T) {
 	s := NewSession(1, TypeInt32, drivertest.New())
-	s.SetCandidates(map[uintptr][]byte{0x1000: le32(7), 0x1004: le32(7)})
+	seed(s, map[uintptr][]byte{0x1000: le32(7), 0x1004: le32(7)})
 
 	s.Reset()
 
@@ -123,7 +98,7 @@ func TestSetDriver(t *testing.T) {
 	})
 	s.SetDriver(f)
 
-	if err := s.Search(le32(99)); err != nil {
+	if err := searchAll(s, le32(99)); err != nil {
 		t.Fatalf("Search after SetDriver: %v", err)
 	}
 	if got, want := s.CandidateCount(), 1; got != want {
@@ -133,7 +108,7 @@ func TestSetDriver(t *testing.T) {
 
 func TestSnapshotDeepCopies(t *testing.T) {
 	s := NewSession(1, TypeInt32, drivertest.New())
-	s.SetCandidates(map[uintptr][]byte{
+	seed(s, map[uintptr][]byte{
 		0x1000: le32(1),
 		0x1004: le32(2),
 	})
@@ -193,9 +168,9 @@ func TestPage(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			s := NewSession(1, TypeInt32, drivertest.New())
-			s.SetCandidates(cloneCands(cands))
+			seed(s, cloneCands(cands))
 
-			page, total := s.Page(c.offset, c.limit)
+			page, total, _ := s.Page(c.offset, c.limit)
 
 			if total != len(cands) {
 				t.Errorf("Page(%d, %d) total = %d, want %d", c.offset, c.limit, total, len(cands))
@@ -223,7 +198,7 @@ func TestPage(t *testing.T) {
 
 func TestPageEmptySession(t *testing.T) {
 	s := NewSession(1, TypeInt32, drivertest.New())
-	page, total := s.Page(0, 10)
+	page, total, _ := s.Page(0, 10)
 	if page != nil {
 		t.Errorf("Page on empty session = %v, want nil", page)
 	}
@@ -234,54 +209,22 @@ func TestPageEmptySession(t *testing.T) {
 
 func TestPageCopiesValues(t *testing.T) {
 	s := NewSession(1, TypeInt32, drivertest.New())
-	s.SetCandidates(map[uintptr][]byte{0x10: le32(1)})
+	seed(s, map[uintptr][]byte{0x10: le32(1)})
 
-	page, _ := s.Page(0, 1)
+	page, _, _ := s.Page(0, 1)
 	if len(page) != 1 {
 		t.Fatalf("len(page) = %d, want 1", len(page))
 	}
 	page[0].Value[0] = 0xff
 
-	again, _ := s.Page(0, 1)
+	again, _, _ := s.Page(0, 1)
 	if got, want := FormatValue(again[0].Value, TypeInt32), "1"; got != want {
 		t.Errorf("value after mutating a page copy = %s, want %s", got, want)
 	}
 }
 
-func TestCandidateWidth(t *testing.T) {
-	cases := []struct {
-		name  string
-		vt    ValueType
-		cands map[uintptr][]byte
-		want  int
-	}{
-		{"int32", TypeInt32, nil, 4},
-		{"int64", TypeInt64, nil, 8},
-		{"float32", TypeFloat32, nil, 4},
-		{"float64", TypeFloat64, nil, 8},
-		{"uint32", TypeUint32, nil, 4},
-		{"uint64", TypeUint64, nil, 8},
-		{"bytes uses candidate length", TypeBytes, map[uintptr][]byte{0x10: {1, 2, 3}}, 3},
-		{"bytes with no candidates falls back to 1", TypeBytes, nil, 1},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			s := NewSession(1, c.vt, drivertest.New())
-			if c.cands != nil {
-				s.SetCandidates(c.cands)
-			}
-			if got := s.candidateWidth(); got != c.want {
-				t.Errorf("candidateWidth() = %d, want %d", got, c.want)
-			}
-		})
-	}
-}
-
 func TestSummaryClearsTruncationWithCandidates(t *testing.T) {
-	s := NewSession(1, TypeInt32, drivertest.New())
-	s.SetCandidates(map[uintptr][]byte{0x1000: {1, 0, 0, 0}})
-	s.SetTruncated(true)
+	s := Restore(Saved{PID: 1, ValueType: TypeInt32, Candidates: map[uintptr][]byte{0x1000: {1, 0, 0, 0}}, Truncated: true})
 	s.SetType(TypeInt32)
 	if got := s.Summary(); got != (Summary{ValueType: TypeInt32, Candidates: 1, Truncated: true}) {
 		t.Fatalf("same type changed summary: %+v", got)
@@ -289,5 +232,27 @@ func TestSummaryClearsTruncationWithCandidates(t *testing.T) {
 	s.SetType(TypeFloat32)
 	if got := s.Summary(); got != (Summary{ValueType: TypeFloat32}) {
 		t.Fatalf("previous results survived a type change: %+v", got)
+	}
+}
+
+func TestExportRestoreRoundTrip(t *testing.T) {
+	want := Saved{
+		PID:        7,
+		ValueType:  TypeBytes,
+		Identity:   "device:boot:7",
+		Candidates: map[uintptr][]byte{0x1000: {0xde, 0xad}},
+		Truncated:  true,
+	}
+	s := Restore(want)
+	if !s.HasCandidates() || s.PID() != 7 || s.Identity() != want.Identity {
+		t.Fatalf("restored session lost its fields: %+v", s.Export())
+	}
+	got := s.Export()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Export() = %+v, want %+v", got, want)
+	}
+	got.Candidates[0x1000][0] = 0
+	if s.Snapshot()[0x1000][0] != 0xde {
+		t.Error("mutating an export changed the session")
 	}
 }

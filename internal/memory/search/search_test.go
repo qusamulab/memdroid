@@ -139,7 +139,7 @@ func TestSearchFixedWidthAlignment(t *testing.T) {
 			})
 			s := NewSession(1, c.vt, f)
 
-			if err := s.Search(c.target); err != nil {
+			if err := searchAll(s, c.target); err != nil {
 				t.Fatalf("Search: %v", err)
 			}
 			got := sortedAddrs(s.Snapshot())
@@ -164,7 +164,7 @@ func TestSearchMultipleMatchesAndValues(t *testing.T) {
 	})
 	s := NewSession(1, TypeInt32, f)
 
-	if err := s.Search(le32(7)); err != nil {
+	if err := searchAll(s, le32(7)); err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 
@@ -193,7 +193,7 @@ func TestSearchUsesBulkRegionReads(t *testing.T) {
 		drivertest.Region{Start: 0x2000, Name: "[stack]", Data: regionData(64, nil)},
 	)
 	s := NewSession(1, TypeInt32, f)
-	if err := s.Search(le32(5)); err != nil {
+	if err := searchAll(s, le32(5)); err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 	if got, want := f.RegionReads, 2; got != want {
@@ -210,7 +210,7 @@ func TestSearchSkipsRegionsSmallerThanTheType(t *testing.T) {
 		drivertest.Region{Start: 0x2000, Name: "[heap]", Data: regionData(8, map[int][]byte{0: le64(3)})},
 	)
 	s := NewSession(1, TypeInt64, f)
-	if err := s.Search(le64(3)); err != nil {
+	if err := searchAll(s, le64(3)); err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 	if got, want := f.RegionReads, 1; got != want {
@@ -229,7 +229,7 @@ func TestSearchReadErrorYieldsNoCandidates(t *testing.T) {
 	s := NewSession(1, TypeInt32, f)
 
 	// A region that cannot be read is skipped, not fatal.
-	if err := s.Search(le32(5)); err != nil {
+	if err := searchAll(s, le32(5)); err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 	if got := s.CandidateCount(); got != 0 {
@@ -240,7 +240,7 @@ func TestSearchReadErrorYieldsNoCandidates(t *testing.T) {
 func TestSearchEmptyByteTarget(t *testing.T) {
 	f := drivertest.New(drivertest.Region{Start: 0x1000, Name: "[heap]", Data: regionData(16, nil)})
 	s := NewSession(1, TypeBytes, f)
-	if err := s.Search(nil); err == nil {
+	if err := searchAll(s, nil); err == nil {
 		t.Fatal("empty target must be rejected")
 	}
 	if got := s.CandidateCount(); got != 0 {
@@ -248,9 +248,9 @@ func TestSearchEmptyByteTarget(t *testing.T) {
 	}
 }
 
-// --- SearchFiltered ----------------------------------------------------------
+// --- region filters ----------------------------------------------------------
 
-func TestSearchFilteredRegions(t *testing.T) {
+func TestSearchFiltersRegions(t *testing.T) {
 	const size = 64
 	newFake := func() *drivertest.Fake {
 		return drivertest.New(
@@ -264,17 +264,16 @@ func TestSearchFilteredRegions(t *testing.T) {
 	cases := []struct {
 		name        string
 		filter      driver.RegionFilter
-		start, end  uintptr
 		wantAddrs   []uintptr
 		wantRegions int
 	}{
-		{"all", driver.RegionAll, 0, 0, []uintptr{0x1000, 0x2000, 0x3000, 0x4000}, 4},
-		{"heap", driver.RegionHeap, 0, 0, []uintptr{0x1000}, 1},
-		{"stack", driver.RegionStack, 0, 0, []uintptr{0x2000}, 1},
-		{"anon", driver.RegionAnon, 0, 0, []uintptr{0x3000}, 1},
-		{"custom range covers stack and anon", driver.RegionCustom, 0x2000, 0x3040, []uintptr{0x2000, 0x3000}, 2},
-		{"custom range covers nothing", driver.RegionCustom, 0x9000, 0x9100, nil, 0},
-		{"custom range must fully contain the region", driver.RegionCustom, 0x1000, 0x1020, nil, 0},
+		{"all", driver.RegionFilter{Kind: driver.RegionAll}, []uintptr{0x1000, 0x2000, 0x3000, 0x4000}, 4},
+		{"heap", driver.RegionFilter{Kind: driver.RegionHeap}, []uintptr{0x1000}, 1},
+		{"stack", driver.RegionFilter{Kind: driver.RegionStack}, []uintptr{0x2000}, 1},
+		{"anon", driver.RegionFilter{Kind: driver.RegionAnon}, []uintptr{0x3000}, 1},
+		{"custom range covers stack and anon", driver.RegionFilter{Kind: driver.RegionCustom, Start: 0x2000, End: 0x3040}, []uintptr{0x2000, 0x3000}, 2},
+		{"custom range covers nothing", driver.RegionFilter{Kind: driver.RegionCustom, Start: 0x9000, End: 0x9100}, nil, 0},
+		{"custom range must fully contain the region", driver.RegionFilter{Kind: driver.RegionCustom, Start: 0x1000, End: 0x1020}, nil, 0},
 	}
 
 	for _, c := range cases {
@@ -282,8 +281,8 @@ func TestSearchFilteredRegions(t *testing.T) {
 			f := newFake()
 			s := NewSession(1, TypeInt32, f)
 
-			if err := s.SearchFiltered(le32(11), c.filter, c.start, c.end); err != nil {
-				t.Fatalf("SearchFiltered: %v", err)
+			if err := s.Search(le32(11), TypeInt32, c.filter); err != nil {
+				t.Fatalf("Search: %v", err)
 			}
 			if got := sortedAddrs(s.Snapshot()); !slices.Equal(got, c.wantAddrs) {
 				t.Errorf("addrs = %#x, want %#x", got, c.wantAddrs)
@@ -304,7 +303,6 @@ func TestEqualScan(t *testing.T) {
 		name    string
 		buf     []byte
 		base    uintptr
-		width   int
 		stride  int
 		wantHit []uintptr
 	}{
@@ -312,7 +310,6 @@ func TestEqualScan(t *testing.T) {
 			name:    "stride 1 finds unaligned matches",
 			buf:     []byte{0x00, 0xAA, 0xBB, 0x00, 0xAA, 0xBB},
 			base:    0x100,
-			width:   2,
 			stride:  1,
 			wantHit: []uintptr{0x101, 0x104},
 		},
@@ -320,7 +317,6 @@ func TestEqualScan(t *testing.T) {
 			name:    "stride 2 from an aligned base skips odd offsets",
 			buf:     []byte{0x00, 0xAA, 0xBB, 0x00, 0xAA, 0xBB},
 			base:    0x100,
-			width:   2,
 			stride:  2,
 			wantHit: []uintptr{0x104},
 		},
@@ -330,7 +326,6 @@ func TestEqualScan(t *testing.T) {
 			name:    "stride is measured against the absolute address, not the buffer",
 			buf:     []byte{0x00, 0xAA, 0xBB, 0x00, 0xAA, 0xBB},
 			base:    0x101,
-			width:   2,
 			stride:  2,
 			wantHit: []uintptr{0x102},
 		},
@@ -338,7 +333,6 @@ func TestEqualScan(t *testing.T) {
 			name:    "match at the very end of the buffer",
 			buf:     []byte{0x00, 0x00, 0xAA, 0xBB},
 			base:    0x200,
-			width:   2,
 			stride:  2,
 			wantHit: []uintptr{0x202},
 		},
@@ -346,7 +340,6 @@ func TestEqualScan(t *testing.T) {
 			name:    "buffer shorter than the target yields nothing",
 			buf:     []byte{0xAA},
 			base:    0x300,
-			width:   2,
 			stride:  1,
 			wantHit: nil,
 		},
@@ -355,7 +348,7 @@ func TestEqualScan(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var got []uintptr
-			equalScan(target, c.width, c.stride)(c.buf, c.base, func(addr uintptr, val []byte) {
+			equalScan(target, c.stride)(c.buf, c.base, func(addr uintptr, val []byte) {
 				if !bytes.Equal(val, target) {
 					t.Errorf("emitted value %x at 0x%x, want %x", val, addr, target)
 				}
@@ -417,7 +410,7 @@ func TestScanRegionChunkedFindsStraddlingMatch(t *testing.T) {
 				t.Fatalf("ReadMaps: %v", err)
 			}
 
-			found := scanRegions(f, 1, regions, len(target), indexScan(target), nil)
+			found := scanRegions(f, 1, regions, len(target), indexScan(target), noLimit())
 
 			want := []uintptr{base + uintptr(c.offset)}
 			if got := sortedAddrs(found); !slices.Equal(got, want) {
@@ -440,10 +433,10 @@ func TestScanRegionChunkedStopsOnReadError(t *testing.T) {
 	f.ReadErr = errFake
 
 	emitted := 0
-	scanRegionChunked(f, 1, driver.Region{Start: 0x1000, End: 0x1040}, 64, 4,
-		equalScan(le32(1), 4, 4),
+	scanRegionChunked(f, 1, driver.Region{Start: 0x1000, End: 0x1040}, 4,
+		equalScan(le32(1), 4),
 		func(uintptr, []byte) { emitted++ },
-		nil,
+		noLimit(),
 	)
 	if emitted != 0 {
 		t.Errorf("emitted %d matches after a read error, want 0", emitted)
@@ -456,7 +449,7 @@ func TestScanRegionChunkedStopsOnReadError(t *testing.T) {
 func TestScanRegionsZeroWidth(t *testing.T) {
 	f := drivertest.New(drivertest.Region{Start: 0x1000, Name: "[heap]", Data: regionData(16, nil)})
 	regions, _ := f.ReadMaps(1)
-	got := scanRegions(f, 1, regions, 0, equalScan(nil, 0, 1), nil)
+	got := scanRegions(f, 1, regions, 0, equalScan(nil, 1), noLimit())
 	if len(got) != 0 {
 		t.Errorf("scanRegions with width 0 = %v, want empty", got)
 	}
@@ -466,32 +459,19 @@ func TestScanRegionsZeroWidth(t *testing.T) {
 }
 
 func TestScanLimit(t *testing.T) {
-	t.Run("nil limit is unlimited", func(t *testing.T) {
-		var l *scanLimit
-		l.add(100)
+	l := newScanLimit(3)
+	for i := range 3 {
 		if l.reached() {
-			t.Errorf("nil scanLimit.reached() = true, want false")
+			t.Errorf("reached() = true at %d/3", i)
 		}
-	})
-	t.Run("zero max is unlimited", func(t *testing.T) {
-		l := newScanLimit(0)
-		l.add(1000)
-		if l.reached() {
-			t.Errorf("scanLimit{max:0}.reached() = true, want false")
+		if !l.reserve() {
+			t.Errorf("reserve() = false at %d/3", i)
 		}
-	})
-	t.Run("reaches max", func(t *testing.T) {
-		l := newScanLimit(3)
-		if l.reached() {
-			t.Errorf("reached() = true before adding anything")
-		}
-		l.add(2)
-		if l.reached() {
-			t.Errorf("reached() = true at 2/3")
-		}
-		l.add(1)
-		if !l.reached() {
-			t.Errorf("reached() = false at 3/3")
-		}
-	})
+	}
+	if !l.reached() {
+		t.Errorf("reached() = false at 3/3")
+	}
+	if l.reserve() {
+		t.Errorf("reserve() = true past the limit")
+	}
 }

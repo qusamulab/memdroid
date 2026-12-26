@@ -68,18 +68,8 @@ type PatternResult struct {
 	Truncated bool
 }
 
-// Addrs returns just the matched addresses, in order.
-func (r PatternResult) Addrs() []uintptr {
-	out := make([]uintptr, len(r.Matches))
-	for i, m := range r.Matches {
-		out[i] = m.Addr
-	}
-	return out
-}
-
-// CandidateMap returns the matches as an address -> value map suitable for
-// seeding a Session.
-func (r PatternResult) CandidateMap() map[uintptr][]byte {
+// candidateMap returns the matches in the form a Session stores.
+func (r PatternResult) candidateMap() map[uintptr][]byte {
 	out := make(map[uintptr][]byte, len(r.Matches))
 	for _, m := range r.Matches {
 		out[m.Addr] = m.Value
@@ -87,12 +77,27 @@ func (r PatternResult) CandidateMap() map[uintptr][]byte {
 	return out
 }
 
-// SearchPattern scans all rw memory regions for the byte pattern.
+// SearchPattern scans all rw memory regions for the byte pattern and replaces
+// the candidates with the matches, stored as TypeBytes.
+func (s *Session) SearchPattern(p Pattern) (PatternResult, error) {
+	op, err := s.begin(false)
+	if err != nil {
+		return PatternResult{}, err
+	}
+	defer op.finish()
+	result, err := scanPattern(op.drv, op.pid, p)
+	if err != nil {
+		return PatternResult{}, err
+	}
+	return result, op.commit(TypeBytes, result.candidateMap(), result.Truncated)
+}
+
+// scanPattern finds every match without touching a session.
 //
 // It reads each region in bulk through the shared scan engine rather than
 // byte-poking it; a pattern scan over a large mapping is one adb round-trip per
 // 32 MiB instead of one per 256 bytes.
-func SearchPattern(drv driver.Driver, pid int, pattern Pattern) (PatternResult, error) {
+func scanPattern(drv driver.Driver, pid int, pattern Pattern) (PatternResult, error) {
 	if len(pattern) == 0 {
 		return PatternResult{}, fmt.Errorf("empty pattern")
 	}
@@ -128,18 +133,4 @@ func SearchPattern(drv driver.Driver, pid int, pattern Pattern) (PatternResult, 
 		matches = matches[:PatternMaxResults]
 	}
 	return PatternResult{Matches: matches, Truncated: truncated}, nil
-}
-
-func (s *Session) SearchPattern(p Pattern) (PatternResult, error) {
-	op, err := s.begin(false)
-	if err != nil {
-		return PatternResult{}, err
-	}
-	defer op.finish()
-	result, err := SearchPattern(op.drv, op.pid, p)
-	if err != nil {
-		return PatternResult{}, err
-	}
-	err = op.commit(TypeBytes, result.CandidateMap(), result.Truncated)
-	return result, err
 }

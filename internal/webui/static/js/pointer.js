@@ -1,63 +1,68 @@
 import { api } from "./api.js";
-import { log, escHtml, showPanel } from "./ui.js";
+import { byId, escHtml, inputText, log, showPanel } from "./ui.js";
 
 export async function runPointerScan() {
-  const addr = document.getElementById("ptr-addr").value.trim();
-  const depth = parseInt(document.getElementById("ptr-depth").value) || 0;
-  const offset = document.getElementById("ptr-offset").value.trim();
-  const body = { addr };
+  const body = { addr: inputText("ptr-addr") };
+  const depth = parseInt(byId("ptr-depth").value);
+  const offset = inputText("ptr-offset");
   if (depth) body.max_depth = depth;
   if (offset) body.max_offset = parseInt(offset, 16) || parseInt(offset);
   log("Pointer scan started…");
-  const r = await api("/pointer/scan", body);
-  if (r.error) {
-    log(r.error, false);
+  const result = await api("/pointer/scan", body);
+  if (result.error) {
+    log(result.error, false);
     return;
   }
-  const tree = document.getElementById("ptr-tree");
-  if (!r.chains || !r.chains.length) {
-    tree.innerHTML = '<span class="empty">No chains found</span>';
+  const { chains } = result;
+  if (!chains.length) {
+    byId("ptr-tree").innerHTML = '<span class="empty">No chains found</span>';
     log("No chains found", false);
     return;
   }
+  const modules = groupByModule(chains);
+  byId("ptr-tree").innerHTML = [...modules].map(renderModule).join("");
+  log(`Found ${chains.length} chains in ${modules.size} modules`);
+}
 
-  // Group chains by base module label
-  const groups = {};
-  for (const c of r.chains) {
-    const key = c.label || "(unknown)";
-    if (!groups[key]) groups[key] = [];
-    groups[key].push(c);
+function groupByModule(chains) {
+  const modules = new Map();
+  for (const chain of chains) {
+    const name = chain.label || "(unknown)";
+    if (!modules.has(name)) modules.set(name, []);
+    modules.get(name).push(chain);
   }
+  return modules;
+}
 
-  let html = "";
-  for (const [label, chains] of Object.entries(groups)) {
-    html += `<div style="margin-bottom:12px">`;
-    html += `<div style="color:var(--green);font-weight:600;margin-bottom:4px">${escHtml(label)}</div>`;
-    for (const c of chains) {
-      const offsets = (c.offsets || []).map((o) => {
-        const hex = "0x" + Math.abs(o).toString(16);
-        return o >= 0 ? "+" + hex : "-" + hex;
-      });
-      const indent = "&nbsp;&nbsp;&nbsp;&nbsp;";
-      html += `<div style="color:var(--text)">${indent}<span class="addr">${escHtml(c.base)}</span>`;
-      for (let i = 0; i < offsets.length; i++) {
-        html += ` <span style="color:var(--yellow)">${escHtml(offsets[i])}</span>`;
-      }
-      html += `</div>`;
-      // Show indented path breakdown
-      let pathHtml = indent + indent;
-      pathHtml += `<span style="color:var(--text3);font-size:11.5px">${escHtml(c.path)}</span>`;
-      html += `<div>${pathHtml}</div>`;
-    }
-    html += `</div>`;
-  }
-  tree.innerHTML = html;
-  log(
-    `Found ${r.chains.length} chains in ${Object.keys(groups).length} modules`,
+function renderModule([name, chains]) {
+  return (
+    `<div style="margin-bottom:12px">` +
+    `<div style="color:var(--green);font-weight:600;margin-bottom:4px">${escHtml(name)}</div>` +
+    chains.map(renderChain).join("") +
+    `</div>`
   );
+}
+
+const indent = "&nbsp;".repeat(4);
+
+function renderChain({ base, offsets, path }) {
+  const steps = offsets
+    .map(
+      (offset) =>
+        ` <span style="color:var(--yellow)">${escHtml(formatOffset(offset))}</span>`,
+    )
+    .join("");
+  return (
+    `<div style="color:var(--text)">${indent}<span class="addr">${escHtml(base)}</span>${steps}</div>` +
+    `<div>${indent}${indent}<span style="color:var(--text3);font-size:11.5px">${escHtml(path)}</span></div>`
+  );
+}
+
+function formatOffset(offset) {
+  return `${offset >= 0 ? "+" : "-"}0x${Math.abs(offset).toString(16)}`;
 }
 
 export function prefillPointer(addr) {
   showPanel("pointer");
-  document.getElementById("ptr-addr").value = addr;
+  byId("ptr-addr").value = addr;
 }

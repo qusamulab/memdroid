@@ -82,11 +82,14 @@ an actionable error in the device list.
    Use the captured target throughout the command.
 
 3. Add HTTP handlers to `internal/server/handlers_<resource>.go` and register
-   their paths in `routes.go`. Keep resource tests beside the handlers.
+   their paths in `routes.go`, wrapped in `h.attached` if they need a process.
+   Return a value or an error; use `badRequest` for invalid input and `failed`
+   for operations that did not succeed. Keep resource tests beside the handlers.
 
 4. In `internal/webui/`, add the panel to `templates/panels/<name>.html`
    and include it in `templates/index.html` alongside its navigation button.
-   Use declarative action attributes. Register feature modules and panel
+   Use declarative action attributes, and `report` and `renderTable` from
+   `ui.js` for results and lists. Register feature modules and panel
    loaders in `static/js/registry.js`. Edit the matching file under `styles/`.
    If you add a stylesheet, include it in the cascade order in `webui.go`.
    Rebuild and restart the Go server after editing embedded assets.

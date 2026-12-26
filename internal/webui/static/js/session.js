@@ -1,16 +1,18 @@
 import { api } from "./api.js";
-import { log } from "./ui.js";
 import { refreshStatus } from "./status.js";
+import { byId, report } from "./ui.js";
 
-function sessPath() {
-  return document.getElementById("sess-path").value || "memdroid.json";
+function sessionFile() {
+  return { path: byId("sess-path").value || "memdroid.json" };
 }
+
 export async function sessSave() {
-  const r = await api("/session/save", { path: sessPath() });
-  log(r.error ? r.error : `Saved → ${r.path}`, !r.error);
+  const result = await api("/session/save", sessionFile());
+  report(result, `Saved → ${result.path}`);
 }
+
 export async function sessLoad() {
-  const r = await api("/session/load", { path: sessPath() });
-  log(r.error ? r.error : `Loaded ← ${r.path}`, !r.error);
+  const result = await api("/session/load", sessionFile());
+  report(result, `Loaded ← ${result.path}`);
   await refreshStatus(true);
 }

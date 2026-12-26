@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strconv"
 )
@@ -20,12 +21,14 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 	writeJSONStatus(w, code, map[string]string{"error": msg})
 }
 
-func writeOK(w http.ResponseWriter, extra map[string]any) {
-	out := map[string]any{"ok": true}
-	for k, v := range extra {
-		out[k] = v
-	}
-	writeJSON(w, out)
+// fields is a JSON object built by a handler.
+type fields map[string]any
+
+// success is the result of an operation: {"ok": true} plus any extra fields.
+func success(extra fields) fields {
+	out := fields{"ok": true}
+	maps.Copy(out, extra)
+	return out
 }
 
 // hexAddr marshals a memory address as a "0x..." JSON string. Addresses appear
@@ -43,14 +46,15 @@ func (a hexAddr) String() string {
 
 // hexAddrs converts a list of addresses for JSON output.
 func hexAddrs(addrs []uintptr) []hexAddr {
-	out := make([]hexAddr, len(addrs))
-	for i, a := range addrs {
-		out[i] = hexAddr(a)
-	}
-	return out
+	return convert(addrs, func(a uintptr) hexAddr { return hexAddr(a) })
 }
 
-// serverError writes err as a 500 with op for context.
-func serverError(w http.ResponseWriter, op string, err error) {
-	writeError(w, http.StatusInternalServerError, op+": "+err.Error())
+// convert maps in to its wire form. The result is never nil, so an empty list
+// is encoded as [] rather than null.
+func convert[In, Out any](in []In, fn func(In) Out) []Out {
+	out := make([]Out, len(in))
+	for i, v := range in {
+		out[i] = fn(v)
+	}
+	return out
 }

@@ -3,7 +3,7 @@ package cli
 import "memdroid/internal/memory/modify"
 
 func modifyStringAt(c *cmd) {
-	addr, ok := c.parseAddr("Address (hex): ")
+	addr, ok := c.promptAddr(addrLabel)
 	if !ok {
 		return
 	}
@@ -15,11 +15,11 @@ func modifyStringAt(c *cmd) {
 }
 
 func modifyAt(c *cmd) {
-	addr, ok := c.parseAddr("Address (hex): ")
+	addr, ok := c.promptAddr(addrLabel)
 	if !ok {
 		return
 	}
-	val, ok := c.parseValue("New value: ")
+	val, ok := c.promptValue("New value: ")
 	if !ok {
 		return
 	}

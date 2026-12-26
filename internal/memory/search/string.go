@@ -4,8 +4,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"unicode/utf16"
-
-	"memdroid/internal/driver"
 )
 
 // StringEncoding selects how a string is laid out in target memory.
@@ -28,13 +26,6 @@ func ParseStringEncoding(s string) (StringEncoding, error) {
 	return 0, fmt.Errorf("unknown string encoding %q (use utf8 or utf16)", s)
 }
 
-func (e StringEncoding) String() string {
-	if e == EncodingUTF16LE {
-		return "utf16le"
-	}
-	return "utf8"
-}
-
 // StringBytes encodes s in the given encoding.
 func StringBytes(s string, enc StringEncoding) []byte {
 	if enc != EncodingUTF16LE {
@@ -49,11 +40,11 @@ func StringBytes(s string, enc StringEncoding) []byte {
 }
 
 // SearchString scans memory for an exact string match in the given encoding.
-func SearchString(drv driver.Driver, pid int, s string, enc StringEncoding) (PatternResult, error) {
-	if s == "" {
+func (s *Session) SearchString(value string, enc StringEncoding) (PatternResult, error) {
+	if value == "" {
 		return PatternResult{}, fmt.Errorf("empty string")
 	}
-	return SearchPattern(drv, pid, literalPattern(StringBytes(s, enc)))
+	return s.SearchPattern(literalPattern(StringBytes(value, enc)))
 }
 
 // literalPattern turns raw bytes into a wildcard-free Pattern.
@@ -63,18 +54,4 @@ func literalPattern(b []byte) Pattern {
 		p[i] = PatternByte{Value: v}
 	}
 	return p
-}
-
-func (s *Session) SearchString(value string, enc StringEncoding) (PatternResult, error) {
-	op, err := s.begin(false)
-	if err != nil {
-		return PatternResult{}, err
-	}
-	defer op.finish()
-	result, err := SearchString(op.drv, op.pid, value, enc)
-	if err != nil {
-		return PatternResult{}, err
-	}
-	err = op.commit(TypeBytes, result.CandidateMap(), result.Truncated)
-	return result, err
 }

@@ -2,72 +2,61 @@ package server
 
 import "net/http"
 
-func (h *handler) deviceList(w http.ResponseWriter, _ *http.Request) {
+func (h *handler) deviceList(*http.Request) (any, error) {
 	devices, err := h.devices.ListDevices()
 	if err != nil {
-		serverError(w, "list devices", err)
-		return
+		return nil, failed("list devices", err)
 	}
 	type entry struct {
 		Serial string `json:"serial"`
 	}
-	out := make([]entry, len(devices))
-	for i, s := range devices {
-		out[i] = entry{Serial: s}
-	}
-	writeJSON(w, out)
+	return convert(devices, func(serial string) entry { return entry{Serial: serial} }), nil
 }
 
-func (h *handler) deviceSelect(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
+func (h *handler) deviceSelect(r *http.Request) (any, error) {
+	req, err := decodeJSON[struct {
 		Serial string `json:"serial"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return nil, err
 	}
 	if req.Serial == "" {
-		writeError(w, http.StatusBadRequest, "serial required")
-		return
+		return nil, badRequestf("serial required")
 	}
 	if err := h.devices.SelectDevice(req.Serial); err != nil {
-		serverError(w, "select device", err)
-		return
+		return nil, failed("select device", err)
 	}
-	writeOK(w, map[string]any{"serial": req.Serial})
+	return success(fields{"serial": req.Serial}), nil
 }
 
-func (h *handler) deviceConnectWifi(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
-		Addr string `json:"addr"`
-	}](w, r)
-	if !ok {
-		return
+type wifiRequest struct {
+	Addr string `json:"addr"` // host:port, not a memory address
+}
+
+func (h *handler) deviceConnectWifi(r *http.Request) (any, error) {
+	req, err := decodeJSON[wifiRequest](r)
+	if err != nil {
+		return nil, err
 	}
 	if req.Addr == "" {
-		writeError(w, http.StatusBadRequest, "addr required (host:port)")
-		return
+		return nil, badRequestf("addr required (host:port)")
 	}
 	if err := h.devices.ConnectWifi(req.Addr); err != nil {
-		serverError(w, "connect wifi", err)
-		return
+		return nil, failed("connect wifi", err)
 	}
-	writeOK(w, map[string]any{"serial": req.Addr})
+	return success(fields{"serial": req.Addr}), nil
 }
 
-func (h *handler) deviceDisconnectWifi(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[struct {
-		Addr string `json:"addr"`
-	}](w, r)
-	if !ok {
-		return
+func (h *handler) deviceDisconnectWifi(r *http.Request) (any, error) {
+	req, err := decodeJSON[wifiRequest](r)
+	if err != nil {
+		return nil, err
 	}
 	if req.Addr == "" {
-		writeError(w, http.StatusBadRequest, "addr required")
-		return
+		return nil, badRequestf("addr required")
 	}
 	if err := h.devices.DisconnectWifi(req.Addr); err != nil {
-		serverError(w, "disconnect wifi", err)
-		return
+		return nil, failed("disconnect wifi", err)
 	}
-	writeOK(w, nil)
+	return success(nil), nil
 }

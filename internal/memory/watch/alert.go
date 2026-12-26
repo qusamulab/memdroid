@@ -2,13 +2,11 @@ package watch
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"time"
 
 	"memdroid/internal/driver"
 	"memdroid/internal/memory/search"
-	"memdroid/internal/poller"
 )
 
 // AlertCondition defines when an alert fires.
@@ -37,6 +35,19 @@ type AlertConfig struct {
 	WriteVal  []byte // value to write when ActionWrite
 }
 
+// met reports whether a read that returned cur, after prev, fires the alert.
+func (cfg AlertConfig) met(prev, cur []byte, vt search.ValueType) bool {
+	switch cfg.Condition {
+	case AlertAbove:
+		return search.CompareValues(cur, cfg.Threshold, vt) > 0
+	case AlertBelow:
+		return search.CompareValues(cur, cfg.Threshold, vt) < 0
+	case AlertChanged:
+		return !bytes.Equal(cur, prev)
+	}
+	return false
+}
+
 // AlertEvent is emitted when an alert fires.
 type AlertEvent struct {
 	Addr      uintptr
@@ -48,12 +59,12 @@ type AlertEvent struct {
 // AlertWatcher manages conditional watches with automatic actions. Listeners
 // are invoked from watcher goroutines and must be safe for concurrent use.
 type AlertWatcher struct {
-	pool    *poller.Pool
+	values  valuePoller
 	onAlert listeners[AlertEvent]
 }
 
 func NewAlertWatcher() *AlertWatcher {
-	return &AlertWatcher{pool: poller.New()}
+	return &AlertWatcher{values: newValuePoller("alert")}
 }
 
 // OnAlert registers fn to receive every alert event and returns a function that
@@ -109,68 +120,32 @@ func (a AlertAction) String() string {
 // WatchWithAlert starts a conditional watch. When the condition fires, the
 // action is executed (notify or write).
 func (aw *AlertWatcher) WatchWithAlert(drv driver.Driver, pid int, vt search.ValueType, cfg AlertConfig, interval time.Duration) error {
-	if interval <= 0 {
-		return fmt.Errorf("interval must be positive")
-	}
-	size := vt.Size()
-	if size == 0 {
-		return fmt.Errorf("alert does not support the %s type", vt)
-	}
-	if cfg.Condition != AlertChanged && len(cfg.Threshold) < size {
+	if size := vt.Size(); cfg.Condition != AlertChanged && len(cfg.Threshold) < size {
 		return fmt.Errorf("threshold too short for %s (need %d bytes)", vt, size)
 	}
 
-	// Read the baseline before the goroutine starts, exactly as Watch does.
-	// Seeding it on the first tick instead would drop any change that landed
-	// between registration and that tick, making AlertChanged timing-dependent.
-	initial, err := drv.Peek(pid, cfg.Addr, size)
-	if err != nil {
-		return fmt.Errorf("alert: initial read failed: %w", err)
-	}
-
-	return aw.pool.StartContext(driver.Context(drv), cfg.Addr, func(ctx context.Context) {
-		drv = driver.WithContext(drv, ctx)
-		lastVal := bytes.Clone(initial)
-		aw.pool.Every(ctx, interval, func() {
-			cur, err := drv.Peek(pid, cfg.Addr, size)
-			if err != nil {
-				return
-			}
-
-			fired := false
-			switch cfg.Condition {
-			case AlertAbove:
-				fired = search.CompareValues(cur, cfg.Threshold, vt) > 0
-			case AlertBelow:
-				fired = search.CompareValues(cur, cfg.Threshold, vt) < 0
-			case AlertChanged:
-				fired = !bytes.Equal(cur, lastVal)
-			}
-
-			if fired {
-				triggered := false
-				if cfg.Action == ActionWrite && len(cfg.WriteVal) > 0 {
-					_ = drv.Poke(pid, cfg.Addr, cfg.WriteVal)
-					triggered = true
-				}
-				aw.onAlert.emit(AlertEvent{
-					Addr:      cfg.Addr,
-					Condition: cfg.Condition.String(),
-					Value:     search.FormatValue(cur, vt),
-					Triggered: triggered,
-				})
-			}
-
-			lastVal = bytes.Clone(cur)
+	return aw.values.start(drv, pid, cfg.Addr, vt, interval, func(drv driver.Driver, prev, cur []byte) {
+		if !cfg.met(prev, cur, vt) {
+			return
+		}
+		write := cfg.Action == ActionWrite && len(cfg.WriteVal) > 0
+		if write {
+			_ = drv.Poke(pid, cfg.Addr, cfg.WriteVal)
+		}
+		aw.onAlert.emit(AlertEvent{
+			Addr:      cfg.Addr,
+			Condition: cfg.Condition.String(),
+			Value:     search.FormatValue(cur, vt),
+			Triggered: write,
 		})
 	})
 }
 
 // RemoveAlert stops a conditional watch.
-func (aw *AlertWatcher) RemoveAlert(addr uintptr) error { return aw.pool.Stop(addr) }
+func (aw *AlertWatcher) RemoveAlert(addr uintptr) error { return aw.values.pool.Stop(addr) }
 
 // RemoveAll stops all alerts.
-func (aw *AlertWatcher) RemoveAll() { aw.pool.StopAll() }
+func (aw *AlertWatcher) RemoveAll() { aw.values.pool.StopAll() }
 
 // List returns all alert addresses.
-func (aw *AlertWatcher) List() []uintptr { return aw.pool.List() }
+func (aw *AlertWatcher) List() []uintptr { return aw.values.pool.List() }

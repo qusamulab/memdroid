@@ -1,77 +1,86 @@
 import { api } from "./api.js";
-import { log, escHtml, actionArgs, showPanel, tableMessage } from "./ui.js";
 import { refreshStatus } from "./status.js";
+import {
+  actionArgs,
+  byId,
+  escHtml,
+  log,
+  renderTable,
+  report,
+  showPanel,
+} from "./ui.js";
 
 export async function memModify() {
-  const r = await api("/memory/modify", {
-    addr: document.getElementById("mod-addr").value,
-    value: document.getElementById("mod-val").value,
+  const result = await api("/memory/modify", {
+    addr: byId("mod-addr").value,
+    value: byId("mod-val").value,
   });
-  log(r.error || "Value written. Undo is available.", !r.error);
+  report(result, "Value written. Undo is available.");
   await refreshStatus(true);
 }
+
 export async function memUndo() {
-  const r = await api("/memory/undo", {});
-  log(r.error ? r.error : `Undone (depth: ${r.undo_depth})`, !r.error);
+  const result = await api("/memory/undo", {});
+  report(result, `Undone (depth: ${result.undo_depth})`);
   await refreshStatus(true);
 }
+
 export async function memFreeze() {
-  const r = await api("/memory/freeze", {
-    addr: document.getElementById("freeze-addr").value,
-    value: document.getElementById("freeze-val").value,
+  const result = await api("/memory/freeze", {
+    addr: byId("freeze-addr").value,
+    value: byId("freeze-val").value,
   });
-  log(r.error || "Frozen", !r.error);
+  report(result, "Frozen");
   await loadFrozen();
   await refreshStatus(true);
 }
+
 export function memUnfreeze() {
-  return quickUnfreeze(document.getElementById("unfreeze-addr").value);
+  return quickUnfreeze(byId("unfreeze-addr").value);
+}
+
+export async function quickUnfreeze(addr) {
+  report(await api("/memory/unfreeze", { addr }), "Unfrozen");
+  await loadFrozen();
+  await refreshStatus(true);
 }
 
 export async function loadFrozen() {
-  const list = await api("/memory/frozen");
-  const tb = document.getElementById("frozen-table");
-  if (list.error) {
-    tableMessage("frozen-table", 2, list.error, true);
-    return;
-  }
-  if (!list.length) {
-    tableMessage("frozen-table", 2, "None frozen");
-    return;
-  }
-  tb.innerHTML = list
-    .map(
-      (a) =>
-        `<tr><td class="addr">${escHtml(a)}</td>
-     <td><button class="btn sm danger" data-click="quickUnfreeze" data-args="${actionArgs(a)}">Unfreeze</button></td></tr>`,
-    )
-    .join("");
+  renderTable(
+    "frozen-table",
+    2,
+    await api("/memory/frozen"),
+    "None frozen",
+    (addr) =>
+      `<tr><td class="addr">${escHtml(addr)}</td>
+     <td><button class="btn sm danger" data-click="quickUnfreeze" data-args="${actionArgs(addr)}">Unfreeze</button></td></tr>`,
+  );
 }
-export async function quickUnfreeze(addr) {
-  const r = await api("/memory/unfreeze", { addr });
-  log(r.error || "Unfrozen", !r.error);
-  await loadFrozen();
-  await refreshStatus(true);
-}
+
 export async function setFreezeInterval() {
-  const ms = parseInt(document.getElementById("freeze-interval").value);
+  const ms = parseInt(byId("freeze-interval").value);
   if (!ms || ms <= 0) {
     log("Invalid interval", false);
     return;
   }
-  const r = await api("/memory/freeze-interval", { interval_ms: ms });
-  log(r.error || `Freeze interval: ${ms}ms`, !r.error);
+  report(
+    await api("/memory/freeze-interval", { interval_ms: ms }),
+    `Freeze interval: ${ms}ms`,
+  );
 }
 
-export function prefillModify(addr, val) {
+// Open the memory panel with one form filled in and its value ready to edit.
+function prefill(form, addr, value) {
   showPanel("memory");
-  document.getElementById("mod-addr").value = addr;
-  document.getElementById("mod-val").value = val;
-  document.getElementById("mod-val").focus();
+  byId(`${form}-addr`).value = addr;
+  byId(`${form}-val`).value = value;
+  byId(`${form}-val`).focus();
 }
-export function prefillFreeze(addr, val) {
-  showPanel("memory");
-  document.getElementById("freeze-addr").value = addr;
-  document.getElementById("freeze-val").value = val;
-  document.getElementById("freeze-val").focus();
+
+export function prefillModify(addr, value) {
+  prefill("mod", addr, value);
+}
+
+export function prefillFreeze(addr, value) {
+  prefill("freeze", addr, value);
 }

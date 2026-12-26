@@ -22,7 +22,7 @@ cmd/memdroid/
 internal/
 ├── app/
 │   ├── state.go            # Shared state and subsystem construction
-│   ├── process.go          # Attach/switch/detach/close shared by CLI/API
+│   ├── process.go          # Attach/switch/detach/close and background teardown
 │   ├── capture.go          # Coherent operation targets
 │   ├── target.go           # Revocable, process-bound driver access
 │   ├── session.go          # Session creation, value type and display status
@@ -38,7 +38,8 @@ internal/
 │   ├── memory.go           # Value edits and undo
 │   └── *.go                # Other actions grouped by feature
 ├── driver/
-│   ├── driver.go           # DeviceManager, Driver and region types
+│   ├── driver.go           # DeviceManager and Driver interfaces
+│   ├── region.go           # Memory regions and RegionFilter
 │   ├── adb/                # Transport, device selection, process, maps and memory
 │   └── drivertest/         # In-memory driver for device-free tests
 ├── server/
@@ -46,9 +47,10 @@ internal/
 │   ├── routes.go           # API route table and method restrictions
 │   ├── middleware.go       # Authentication, body limits and origin checks
 │   ├── urls.go             # Listen address and browser URL helpers
-│   ├── handler.go          # Dependencies and attachment/session guards
+│   ├── handler.go          # Dependencies shared by the endpoints
+│   ├── endpoint.go         # Endpoint types, attachment guards and error statuses
 │   ├── request.go          # JSON decoding and shared validation
-│   ├── response.go         # JSON responses, errors and address formatting
+│   ├── response.go         # JSON responses and address formatting
 │   ├── paths.go            # API file-path confinement
 │   ├── handlers_*.go       # One resource per file, with adjacent tests
 │   └── wswatch/            # Per-server WebSocket broadcast hub
@@ -63,7 +65,7 @@ internal/
 │   │   ├── registry.js     # Action names and panel loaders
 │   │   ├── actions.js      # Event delegation, availability and busy states
 │   │   ├── api.js          # JSON transport and connection errors
-│   │   ├── ui.js           # Navigation, escaping, tables and feedback
+│   │   ├── ui.js           # DOM helpers, navigation, tables and feedback
 │   │   ├── status.js       # Shared status and request coalescing
 │   │   ├── watch.js        # Live event rendering and reconnection
 │   │   └── *.js            # Feature modules
@@ -99,6 +101,19 @@ Switching the active process also clears its undo history and region snapshots.
 resumes remain tracked for retry. Normal CLI exit, EOF, SIGINT and SIGTERM use
 this cleanup. A loaded session must match the attached device, boot ID, PID and
 process start time before either bookmarks or candidates are published.
+
+## HTTP Endpoints
+
+A handler is an `endpoint`: it takes the request and returns a value or an error,
+and never sees the `ResponseWriter`. `endpoint.ServeHTTP` is the only place that
+turns the result into a response.
+
+- `badRequest` and `conflict` give an error its 400 or 409 status. Any other
+  error is a 500, and `failed(op, err)` names the operation that failed.
+- Decoding and parsing helpers in `request.go` already return 400 errors.
+- `routes.go` wraps handlers that need a process in `h.attached`, which captures
+  the target once and passes it in. `h.withCandidates` also requires search
+  results.
 
 ## Web UI Boundaries
 
@@ -145,6 +160,10 @@ memory/store                  → driver, memory/search
 and the in-memory test driver satisfy these interfaces. The CLI and HTTP server
 share the same device manager. Name filtering lives in `app.State` and uses
 the process list from the driver.
+
+`Driver.ReadMaps` returns every writable region. Restricting a scan is a
+`driver.RegionFilter` value (a kind plus optional bounds) applied by the search
+package, so drivers do not implement filtering.
 
 ### ADB Memory Access
 
@@ -194,11 +213,16 @@ This matters because a scan and the formatting of its results must agree on the
 width. Storing the type in two places let them disagree: setting the type over
 the API updated `State` while the session kept scanning at the old width.
 
+Each type is one entry in the `valueCodecs` table in `search/types.go`, holding
+its name, width, parsing, formatting and comparison. State files store the
+type's number, so new types are appended to the end.
+
 ### Search Session
 
 In `internal/memory/search`, `session.go` owns the session fields and summary,
 `operation.go` handles cancellation and revision checks, and `candidates.go`
-provides snapshots and sorted pages. Each search entry point lives with its
+provides snapshots and sorted pages. `Export` and `Restore` convert a session to
+and from the `Saved` fields written by `memory/store`. Each search entry point lives with its
 matching implementation in `search.go`, `pattern.go` or `string.go`.
 
 `Session` holds `map[uintptr][]byte` (address → last-seen value bytes). All
@@ -208,8 +232,8 @@ results are published only if the captured revision remains current. Reset,
 type changes, restored sessions and process transitions invalidate old results.
 
 ```
-Session.Search(target)               → full scan, reset candidate map
-Session.SearchFiltered(target, ...)  → restricted to a region type
+Session.Search(target, type, filter) → scan matching regions, replace candidates
+Session.SearchPattern/SearchString   → byte pattern or text, stored as bytes
 Session.Filter(mode, ...)            → re-read each candidate, drop non-matching
 Session.Page(offset, limit)          → one sorted page, without copying the rest
 Session.Snapshot()                   → deep copy for concurrent reads
@@ -246,6 +270,10 @@ and was raced on by the polling goroutines that invoked it.
 
 `wswatch.Hub` is a value rather than package state, so a test — or a second
 server — gets its own client set.
+
+Both watchers poll through `valuePoller` in `watch/poll.go`. It reads the
+baseline before the task starts, then passes each previous and current value to
+the watcher, which decides whether to emit an event.
 
 ### Freeze / Watch Goroutines
 
@@ -293,13 +321,12 @@ preserves that flag. Freeze-all rejects sets above the 128-task limit.
 
 ### Pattern & String Search
 
-`SearchPattern` (byte pattern with `??` wildcards) runs on the same engine, and
-`SearchString` compiles a UTF-8 or UTF-16LE string into a wildcard-free pattern.
+`Session.SearchPattern` (byte pattern with `??` wildcards) runs on the same
+engine, and `Session.SearchString` compiles a UTF-8 or UTF-16LE string into a wildcard-free pattern.
 
 Both cap results at `PatternMaxResults` and report `Truncated` rather than
 silently returning a prefix. Results carry the matched **bytes** alongside each
-address, so the API can seed the search session directly instead of re-reading
-every hit.
+address, so they become the session's candidates without re-reading every hit.
 
 ## Testing
 

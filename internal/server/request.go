@@ -3,8 +3,8 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -12,117 +12,127 @@ import (
 	"memdroid/internal/memory/search"
 )
 
-// decodeJSON decodes the request body into a value of type T. On failure it
-// writes a 400 response and returns ok=false; callers must return immediately.
-func decodeJSON[T any](w http.ResponseWriter, r *http.Request) (T, bool) {
-	return decodeBody[T](w, r, false)
-}
+// The helpers below return a 400 apiError for invalid input, so handlers can
+// pass their errors straight through.
 
-func decodeBody[T any](w http.ResponseWriter, r *http.Request, optional bool) (T, bool) {
+// decodeJSON decodes the request body into a value of type T.
+func decodeJSON[T any](r *http.Request) (T, error) {
 	var v T
-	err := json.NewDecoder(r.Body).Decode(&v)
-	if err == nil || (optional && errors.Is(err, io.EOF)) {
-		return v, true
+	if err := json.NewDecoder(r.Body).Decode(&v); err != nil {
+		return v, badRequestf("invalid JSON body: %w", err)
 	}
-	writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
-	return v, false
+	return v, nil
 }
 
-func parseHexAddr(s string) (uintptr, error) {
-	v, err := strconv.ParseUint(s, 0, 64)
-	return uintptr(v), err
+// decodeOptionalJSON is decodeJSON, but an empty body yields the zero value.
+func decodeOptionalJSON[T any](r *http.Request) (T, error) {
+	v, err := decodeJSON[T](r)
+	if errors.Is(err, io.EOF) {
+		return v, nil
+	}
+	return v, err
 }
 
-// requireAddr parses a hex address, writing a 400 on failure.
-func requireAddr(w http.ResponseWriter, s string) (uintptr, bool) {
+// parseAddr parses an address in any base strconv recognises by prefix.
+func parseAddr(s string) (uintptr, error) {
 	if s == "" {
-		writeError(w, http.StatusBadRequest, "addr required")
-		return 0, false
+		return 0, badRequestf("addr required")
 	}
-	addr, err := parseHexAddr(s)
+	addr, err := strconv.ParseUint(s, 0, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid addr: "+err.Error())
-		return 0, false
+		return 0, badRequestf("invalid addr: %w", err)
 	}
-	return addr, true
+	return uintptr(addr), nil
 }
 
-// requireValue parses a typed value string, writing a 400 on failure.
-func requireValue(w http.ResponseWriter, s string, vt search.ValueType) ([]byte, bool) {
+// parseValue parses a typed value string.
+func parseValue(s string, vt search.ValueType) ([]byte, error) {
 	val, err := search.ParseValue(s, vt)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid value: %v", err))
-		return nil, false
+		return nil, badRequestf("invalid value: %w", err)
 	}
-	return val, true
+	return val, nil
 }
 
-// requireSize validates a byte count against an inclusive upper bound.
-func requireSize(w http.ResponseWriter, size, maxSize int) bool {
+// checkSize validates a byte count against an inclusive upper bound.
+func checkSize(size, maxSize int) error {
 	if size <= 0 || size > maxSize {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("size must be 1-%d", maxSize))
-		return false
+		return badRequestf("size must be 1-%d", maxSize)
 	}
-	return true
+	return nil
 }
 
-// requireDuration parses a positive millisecond count into a Duration.
-func requireDuration(w http.ResponseWriter, ms int, fallback time.Duration) (time.Duration, bool) {
+// parseInterval converts a millisecond count, using fallback when it is zero.
+func parseInterval(ms int, fallback time.Duration) (time.Duration, error) {
 	if ms == 0 {
-		return fallback, true
+		return fallback, nil
 	}
-	if ms < 0 || int64(ms) > int64((1<<63-1)/time.Millisecond) {
-		writeError(w, http.StatusBadRequest, "interval_ms must be positive")
-		return 0, false
+	if ms < 0 || int64(ms) > math.MaxInt64/int64(time.Millisecond) {
+		return 0, badRequestf("interval_ms must be positive")
 	}
-	return time.Duration(ms) * time.Millisecond, true
+	return time.Duration(ms) * time.Millisecond, nil
 }
 
 // queryInt parses a query parameter as an int, returning def if absent/invalid
 // or below minValue.
 func queryInt(r *http.Request, key string, def, minValue int) int {
-	if s := r.URL.Query().Get(key); s != "" {
-		if v, err := strconv.Atoi(s); err == nil && v >= minValue {
-			return v
-		}
+	if v, err := strconv.Atoi(r.URL.Query().Get(key)); err == nil && v >= minValue {
+		return v
 	}
 	return def
 }
 
-// removeAddress handles the shared {addr} request and errors for stopping
-// an individual watch, alert or freeze.
-func removeAddress(w http.ResponseWriter, r *http.Request, remove func(uintptr) error) {
-	req, ok := decodeJSON[struct {
+// decodeAddr reads the {addr} body shared by the remove endpoints.
+func decodeAddr(r *http.Request) (uintptr, error) {
+	req, err := decodeJSON[struct {
 		Addr string `json:"addr"`
-	}](w, r)
-	if !ok {
-		return
+	}](r)
+	if err != nil {
+		return 0, err
 	}
-	addr, ok := requireAddr(w, req.Addr)
-	if !ok {
-		return
-	}
-	if err := remove(addr); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeOK(w, nil)
+	return parseAddr(req.Addr)
 }
 
-type addressValueRequest struct {
-	Addr  string `json:"addr"`
-	Value string `json:"value"`
+// decodeAddrString reads an {addr, value} body without interpreting the value.
+func decodeAddrString(r *http.Request) (uintptr, string, error) {
+	req, err := decodeJSON[struct {
+		Addr  string `json:"addr"`
+		Value string `json:"value"`
+	}](r)
+	if err != nil {
+		return 0, "", err
+	}
+	addr, err := parseAddr(req.Addr)
+	return addr, req.Value, err
 }
 
-func decodeAddressValue(w http.ResponseWriter, r *http.Request, vt search.ValueType) (uintptr, []byte, bool) {
-	req, ok := decodeJSON[addressValueRequest](w, r)
-	if !ok {
-		return 0, nil, false
+// decodeAddrValue reads an {addr, value} body with a typed value.
+func decodeAddrValue(r *http.Request, vt search.ValueType) (uintptr, []byte, error) {
+	addr, value, err := decodeAddrString(r)
+	if err != nil {
+		return 0, nil, err
 	}
-	addr, ok := requireAddr(w, req.Addr)
-	if !ok {
-		return 0, nil, false
+	val, err := parseValue(value, vt)
+	return addr, val, err
+}
+
+// removeByAddr is the endpoint for stopping one watch, alert or freeze.
+func removeByAddr(remove func(uintptr) error) endpoint {
+	return func(r *http.Request) (any, error) {
+		addr, err := decodeAddr(r)
+		if err != nil {
+			return nil, err
+		}
+		if err := remove(addr); err != nil {
+			return nil, badRequest(err)
+		}
+		return success(nil), nil
 	}
-	val, ok := requireValue(w, req.Value, vt)
-	return addr, val, ok
+}
+
+// listAddrs is the endpoint for listing active watches, alerts or freezes.
+func listAddrs(list func() []uintptr) endpoint {
+	return func(*http.Request) (any, error) {
+		return hexAddrs(list()), nil
+	}
 }

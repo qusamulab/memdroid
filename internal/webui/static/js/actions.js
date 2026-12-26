@@ -1,5 +1,5 @@
 import { getStatus } from "./status.js";
-import { log, showPanel } from "./ui.js";
+import { byId, log, showPanel } from "./ui.js";
 
 const pending = new Set();
 
@@ -64,7 +64,7 @@ function updateControls() {
       if (blocked) control.title = blocked;
       else control.removeAttribute("title");
     });
-  const activity = document.getElementById("activity-state");
+  const activity = byId("activity-state");
   activity.textContent = pending.size ? "Working…" : "Ready";
   activity.classList.toggle("working", pending.size > 0);
 }

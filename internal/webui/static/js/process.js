@@ -1,46 +1,49 @@
 import { api } from "./api.js";
-import { log, escHtml, actionArgs, showPanel, tableMessage } from "./ui.js";
 import { refreshStatus } from "./status.js";
+import {
+  actionArgs,
+  byId,
+  escHtml,
+  inputText,
+  log,
+  renderTable,
+  report,
+  showPanel,
+} from "./ui.js";
 
-let allProcs = [];
+let allProcesses = [];
+
 export async function loadProcessList() {
-  allProcs = await api("/process/list");
-  if (allProcs.error) {
-    tableMessage("proc-table", 3, allProcs.error, true);
-    allProcs = [];
-    return;
-  }
-  filterProc();
+  const processes = await api("/process/list");
+  allProcesses = processes.error ? [] : processes;
+  if (processes.error) renderProcesses(processes);
+  else filterProc();
 }
-function renderProcs(list) {
-  const tb = document.getElementById("proc-table");
-  if (!list.length) {
-    tableMessage(
-      "proc-table",
-      3,
-      "No matching processes. Try another name or refresh the list.",
-    );
-    return;
-  }
-  tb.innerHTML = list
-    .map(
-      (p) =>
-        `<tr><td style="color:var(--text2)">${p.pid}</td>
+
+function renderProcesses(processes) {
+  renderTable(
+    "proc-table",
+    3,
+    processes,
+    "No matching processes. Try another name or refresh the list.",
+    (p) =>
+      `<tr><td style="color:var(--text2)">${p.pid}</td>
      <td>${escHtml(p.name)}</td>
      <td><button class="btn sm" data-click="doAttach" data-args="${actionArgs(p.pid, p.name)}">Attach</button></td></tr>`,
-    )
-    .join("");
+  );
 }
+
 export function filterProc() {
-  const q = document.getElementById("proc-filter").value.toLowerCase();
-  renderProcs(
-    allProcs.filter(
+  const q = byId("proc-filter").value.toLowerCase();
+  renderProcesses(
+    allProcesses.filter(
       (p) => p.name.toLowerCase().includes(q) || String(p.pid).includes(q),
     ),
   );
 }
+
 export async function searchProc() {
-  const name = document.getElementById("proc-search").value.trim();
+  const name = inputText("proc-search");
   if (!name) {
     log("Enter a process name to search for.", false);
     return;
@@ -58,33 +61,37 @@ export async function searchProc() {
     await doAttach(matches[0].pid, matches[0].name);
     return;
   }
-  renderProcs(matches);
+  renderProcesses(matches);
   log(`Found ${matches.length} matches — click Attach`);
 }
+
 export async function doAttach(pid, name = "") {
-  const r = await api("/process/attach", { pid, name });
-  log(r.error || `Attached PID ${pid}`, !r.error);
+  const ok = report(
+    await api("/process/attach", { pid, name }),
+    `Attached PID ${pid}`,
+  );
   await refreshStatus(true);
-  if (!r.error) showPanel("search");
+  if (ok) showPanel("search");
 }
+
 export async function attachPID() {
-  const pid = Number(document.getElementById("attach-pid").value);
+  const pid = Number(byId("attach-pid").value);
   if (!Number.isInteger(pid) || pid <= 0) {
     log("Enter a positive process ID.", false);
     return;
   }
   await doAttach(pid);
 }
+
 export async function detach() {
-  const r = await api("/process/detach", {});
-  log(r.error || "Detached", !r.error);
+  report(await api("/process/detach", {}), "Detached");
   await refreshStatus(true);
 }
+
 export async function stopProc() {
-  const r = await api("/process/stop", {});
-  log(r.error || "Stopped", !r.error);
+  report(await api("/process/stop", {}), "Stopped");
 }
+
 export async function continueProc() {
-  const r = await api("/process/continue", {});
-  log(r.error || "Continued", !r.error);
+  report(await api("/process/continue", {}), "Continued");
 }
