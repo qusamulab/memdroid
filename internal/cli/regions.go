@@ -1,14 +1,14 @@
 package cli
 
-import "memdroid/internal/memory/modify"
+import "memdroid/internal/memory/inspect"
 
 func dump(c *cmd) {
 	addr, size, ok := c.promptRegion()
 	if !ok {
 		return
 	}
-	path := c.promptDefault("Output file", modify.DefaultDumpFile)
-	if err := modify.DumpRegion(c.Driver, c.PID, addr, size, path); err != nil {
+	path := c.promptDefault("Output file", inspect.DefaultDumpFile)
+	if err := inspect.DumpRegion(c.Driver, c.PID, addr, size, path); err != nil {
 		c.printf("Dump failed: %v\n", err)
 		return
 	}
@@ -21,7 +21,7 @@ func snapshotDiff(c *cmd) {
 		return
 	}
 	c.println("Taking snapshot A...")
-	snapA, err := modify.TakeSnapshot(c.Driver, c.PID, addr, size)
+	snapA, err := inspect.TakeSnapshot(c.Driver, c.PID, addr, size)
 	if err != nil {
 		c.printf("Snapshot failed: %v\n", err)
 		return
@@ -29,12 +29,12 @@ func snapshotDiff(c *cmd) {
 	c.printf("Snapshot A: %d bytes at 0x%x\n", len(snapA.Data), addr)
 	c.prompt("Make changes in the target process, then press Enter...")
 	c.println("Taking snapshot B...")
-	snapB, err := modify.TakeSnapshot(c.Driver, c.PID, addr, size)
+	snapB, err := inspect.TakeSnapshot(c.Driver, c.PID, addr, size)
 	if err != nil {
 		c.printf("Snapshot failed: %v\n", err)
 		return
 	}
-	diffs, err := modify.DiffSnapshots(snapA, snapB)
+	diffs, err := inspect.DiffSnapshots(snapA, snapB)
 	if err != nil {
 		c.printf("Diff failed: %v\n", err)
 		return
@@ -54,7 +54,7 @@ func snapshotDiff(c *cmd) {
 	if path == "" {
 		return
 	}
-	if err := modify.WriteDiff(diffs, addr, path); err != nil {
+	if err := inspect.WriteDiff(diffs, addr, path); err != nil {
 		c.printf("Write failed: %v\n", err)
 		return
 	}

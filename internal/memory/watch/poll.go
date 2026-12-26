@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"memdroid/internal/driver"
+	"memdroid/internal/memory/poller"
 	"memdroid/internal/memory/search"
-	"memdroid/internal/poller"
 )
 
 // DefaultPollInterval is shared by watches and alerts in both frontends.

@@ -1,16 +1,16 @@
-import { clearLog } from "./ui.js";
-import { getStatus } from "./status.js";
-import { clearWatch } from "./watch.js";
-import * as device from "./device.js";
-import * as process from "./process.js";
-import * as search from "./search.js";
-import * as candidates from "./candidates.js";
-import * as pointer from "./pointer.js";
-import * as memory from "./memory.js";
-import { loadHexdump } from "./hex.js";
-import * as maps from "./maps.js";
-import * as bookmarks from "./bookmarks.js";
-import * as session from "./session.js";
+import { clearLog } from "./core/ui.js";
+import { getStatus } from "./core/status.js";
+import { clearWatch } from "./panels/watch.js";
+import * as device from "./panels/device.js";
+import * as process from "./panels/process.js";
+import * as search from "./panels/search.js";
+import * as candidates from "./panels/candidates.js";
+import * as pointer from "./panels/pointer.js";
+import * as memory from "./panels/memory.js";
+import { loadHexdump } from "./panels/hex.js";
+import * as maps from "./panels/maps.js";
+import * as bookmarks from "./panels/bookmarks.js";
+import * as session from "./panels/session.js";
 
 export const actions = {
   loadHexdump,

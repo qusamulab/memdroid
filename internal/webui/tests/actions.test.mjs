@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { blockedReason } from "../static/js/actions.js";
+import { blockedReason } from "../static/js/core/actions.js";
 import { actions, loaders } from "../static/js/registry.js";
 
 test("declarative actions in templates and dynamic rows are registered", async () => {
   const referenced = new Set();
-  for (const folder of ["templates", "templates/panels", "static/js"]) {
+  for (const folder of ["templates", "templates/panels", "static/js", "static/js/core", "static/js/panels"]) {
     const dir = new URL(`../${folder}/`, import.meta.url);
     for (const name of await readdir(dir)) {
       if (!/\.(html|js)$/.test(name)) continue;

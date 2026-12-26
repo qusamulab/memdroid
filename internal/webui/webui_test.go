@@ -18,7 +18,7 @@ func TestEmbeddedAssetGraph(t *testing.T) {
 		t.Fatal(err)
 	}
 	links := regexp.MustCompile(`(?:src|href)="(/[^"\s]+)"`)
-	imports := regexp.MustCompile(`from ['"](\./[^'"]+)['"]`)
+	imports := regexp.MustCompile(`from ['"](\.{1,2}/[^'"]+)['"]`)
 	visited := make(map[string]bool)
 	var visit func(string)
 	visit = func(url string) {

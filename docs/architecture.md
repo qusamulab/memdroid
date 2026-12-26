@@ -23,13 +23,13 @@ internal/
 ├── app/
 │   ├── state.go            # Shared state and subsystem construction
 │   ├── process.go          # Attach/switch/detach/close and background teardown
-│   ├── capture.go          # Coherent operation targets
-│   ├── target.go           # Revocable, process-bound driver access
+│   ├── target.go           # Coherent operation targets
+│   ├── lease.go            # Revocable, process-bound driver access
 │   ├── session.go          # Session creation, value type and display status
 │   ├── persistence.go      # Save/load and live-driver rebinding
 │   └── snapshots.go        # Bounded region snapshot storage
 ├── cli/
-│   ├── run.go              # Console construction, menu loop and shutdown
+│   ├── console.go          # Console construction, menu loop and shutdown
 │   ├── command.go          # Action context and precondition guards
 │   ├── menu.go             # One menu table for rendering and dispatch
 │   ├── prompt.go           # Console input, choices and defaults
@@ -44,15 +44,16 @@ internal/
 │   └── drivertest/         # In-memory driver for device-free tests
 ├── server/
 │   ├── server.go           # HTTP lifecycle and watch event wiring
-│   ├── routes.go           # API route table and method restrictions
 │   ├── middleware.go       # Authentication, body limits and origin checks
 │   ├── urls.go             # Listen address and browser URL helpers
-│   ├── handler.go          # Dependencies shared by the endpoints
-│   ├── endpoint.go         # Endpoint types, attachment guards and error statuses
-│   ├── request.go          # JSON decoding and shared validation
-│   ├── response.go         # JSON responses and address formatting
-│   ├── paths.go            # API file-path confinement
-│   ├── handlers_*.go       # One resource per file, with adjacent tests
+│   ├── api/                # JSON endpoints under /api
+│   │   ├── routes.go       # Route table and method restrictions
+│   │   ├── handler.go      # Shared dependencies and route registration
+│   │   ├── endpoint.go     # Endpoint types, attachment guards and error statuses
+│   │   ├── request.go      # JSON decoding and shared validation
+│   │   ├── response.go     # JSON responses and address formatting
+│   │   ├── paths.go        # File-path confinement
+│   │   └── *.go            # One resource per file, with adjacent tests
 │   └── wswatch/            # Per-server WebSocket broadcast hub
 ├── webui/
 │   ├── webui.go            # Assemble and serve embedded assets
@@ -63,20 +64,21 @@ internal/
 │   ├── static/js/
 │   │   ├── app.js          # Startup and polling
 │   │   ├── registry.js     # Action names and panel loaders
-│   │   ├── actions.js      # Event delegation, availability and busy states
-│   │   ├── api.js          # JSON transport and connection errors
-│   │   ├── ui.js           # DOM helpers, navigation, tables and feedback
-│   │   ├── status.js       # Shared status and request coalescing
-│   │   ├── watch.js        # Live event rendering and reconnection
-│   │   └── *.js            # Feature modules
+│   │   ├── core/           # Used by every panel
+│   │   │   ├── actions.js  # Event delegation, availability and busy states
+│   │   │   ├── api.js      # JSON transport and connection errors
+│   │   │   ├── status.js   # Shared status and request coalescing
+│   │   │   └── ui.js       # DOM helpers, navigation, tables and feedback
+│   │   └── panels/         # One module per feature, including live events
 │   └── tests/              # Browser-helper tests using Node's test runner
-├── memory/
-│   ├── search/             # Typed, pattern and string scans; candidate filtering
-│   ├── pointer/            # Pointer-chain scan and resolution
-│   ├── modify/             # Writes, undo, freeze, dump and snapshot diff
-│   ├── watch/              # Change/alert polling and listener fan-out
-│   └── store/              # Bookmarks, CheatEngine import and versioned JSON
-└── poller/                 # Keyed background goroutine manager
+└── memory/
+    ├── search/             # Typed, pattern and string scans; candidate filtering
+    ├── pointer/            # Pointer-chain scan and resolution
+    ├── inspect/            # Hex dumps, snapshots and snapshot diffs
+    ├── modify/             # Writes, undo and freeze
+    ├── watch/              # Change/alert polling and listener fan-out
+    ├── poller/             # Keyed background goroutine manager
+    └── store/              # Bookmarks, CheatEngine import and versioned JSON
 ```
 
 ## CLI and Application Boundaries
@@ -104,7 +106,7 @@ process start time before either bookmarks or candidates are published.
 
 ## HTTP Endpoints
 
-A handler is an `endpoint`: it takes the request and returns a value or an error,
+A handler in `internal/server/api` is an `endpoint`: it takes the request and returns a value or an error,
 and never sees the `ResponseWriter`. `endpoint.ServeHTTP` is the only place that
 turns the result into a response.
 
@@ -144,10 +146,13 @@ cmd/memdroid
  ├── driver/adb  → driver
  ├── app         → driver, memory/{modify,search,store,watch}
  ├── cli         → app, driver, memory/*
- └── server      → app, driver, memory/*, server/wswatch, webui
+ └── server      → app, driver, memory/{search,watch}, server/{api,wswatch}, webui
+
+server/api                    → app, driver, memory/*
 
 memory/search, memory/pointer → driver
-memory/modify, memory/watch   → driver, memory/search, poller
+memory/inspect                → driver
+memory/modify, memory/watch   → driver, memory/search, memory/poller
 memory/store                  → driver, memory/search
 ```
 
@@ -213,7 +218,7 @@ This matters because a scan and the formatting of its results must agree on the
 width. Storing the type in two places let them disagree: setting the type over
 the API updated `State` while the session kept scanning at the old width.
 
-Each type is one entry in the `valueCodecs` table in `search/types.go`, holding
+Each type is one entry in the `valueCodecs` table in `search/valuetype.go`, holding
 its name, width, parsing, formatting and comparison. State files store the
 type's number, so new types are appended to the end.
 
@@ -223,7 +228,9 @@ In `internal/memory/search`, `session.go` owns the session fields and summary,
 `operation.go` handles cancellation and revision checks, and `candidates.go`
 provides snapshots and sorted pages. `Export` and `Restore` convert a session to
 and from the `Saved` fields written by `memory/store`. Each search entry point lives with its
-matching implementation in `search.go`, `pattern.go` or `string.go`.
+matching implementation in `search.go`, `pattern.go` or `string.go`. They share
+the scan engine in `scan.go`. `filter.go` narrows candidates using the bounded
+reads in `window.go`.
 
 `Session` holds `map[uintptr][]byte` (address → last-seen value bytes). All
 fields are unexported and mutex-guarded; long scans do their I/O without
@@ -291,7 +298,7 @@ operation bindings retain their original serial.
 ### The Shared Scan Engine
 
 Value, byte-sequence, pattern and string scans all run through one function,
-`search.scanRegions`. It reads each region via `ReadRegion` — one `adb shell`
+`search.scanRegions` in `scan.go`. It reads each region via `ReadRegion` — one `adb shell`
 round-trip per 32 MiB rather than one per address — fans regions out across
 `scanWorkers` goroutines, and merges the per-worker match maps at the end.
 

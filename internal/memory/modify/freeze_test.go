@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"memdroid/internal/driver/drivertest"
+	"memdroid/internal/memory/poller"
 	"memdroid/internal/memory/search"
-	"memdroid/internal/poller"
 )
 
 func TestFreezeAllRejectsTooManyCandidatesBeforeStarting(t *testing.T) {

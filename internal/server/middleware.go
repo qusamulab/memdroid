@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"memdroid/internal/server/api"
 )
 
 const maxBodyBytes = 1 << 20 // 1 MiB request-body cap
@@ -36,7 +38,7 @@ func secure(token string, next http.Handler) http.Handler {
 
 		protected := strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/ws/")
 		if protected && !tokenOK(r, token) {
-			writeError(w, http.StatusUnauthorized, "unauthorized")
+			api.WriteError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -73,7 +75,7 @@ func originChecked(listenAddr string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
 		if origin != "" && !sameOrigin(origin, listenAddr, r.Host) {
-			writeError(w, http.StatusForbidden, "cross-origin WebSocket connections are not allowed")
+			api.WriteError(w, http.StatusForbidden, "cross-origin WebSocket connections are not allowed")
 			return
 		}
 		next.ServeHTTP(w, r)

@@ -1,8 +1,8 @@
-import { bindActions } from "./actions.js";
+import { bindActions } from "./core/actions.js";
 import { actions, loaders } from "./registry.js";
-import { refreshStatus } from "./status.js";
-import { byId, log, showPanel } from "./ui.js";
-import { startWatch } from "./watch.js";
+import { refreshStatus } from "./core/status.js";
+import { byId, log, showPanel } from "./core/ui.js";
+import { startWatch } from "./panels/watch.js";
 
 bindActions(actions);
 
