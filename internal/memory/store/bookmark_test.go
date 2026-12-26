@@ -28,16 +28,12 @@ func bmFake() *drivertest.Fake {
 	return drivertest.New(drivertest.Region{Start: bmBase, Name: "[heap]", Data: make([]byte, 64)})
 }
 
-func TestBookmarkAddGetLen(t *testing.T) {
+func TestBookmarkAddLen(t *testing.T) {
 	bl := NewBookmarkList()
 
 	if got := bl.Len(); got != 0 {
 		t.Fatalf("Len() = %d, want 0", got)
 	}
-	if _, ok := bl.Get(0); ok {
-		t.Error("Get(0) on an empty list must report not-found")
-	}
-
 	bl.Add(0x1000, "hp", search.TypeInt32)
 	bl.Add(0x2000, "mp", search.TypeFloat32)
 
@@ -45,24 +41,9 @@ func TestBookmarkAddGetLen(t *testing.T) {
 		t.Fatalf("Len() = %d, want 2", got)
 	}
 
-	got, ok := bl.Get(1)
-	if !ok {
-		t.Fatal("Get(1) reported not-found")
-	}
 	want := Bookmark{Addr: 0x2000, Label: "mp", VType: search.TypeFloat32}
-	if got != want {
-		t.Errorf("Get(1) = %+v, want %+v", got, want)
-	}
-}
-
-func TestBookmarkGetOutOfRange(t *testing.T) {
-	bl := NewBookmarkList()
-	bl.Add(0x1000, "hp", search.TypeInt32)
-
-	for _, idx := range []int{-1, 1, 100} {
-		if b, ok := bl.Get(idx); ok {
-			t.Errorf("Get(%d) = %+v, true; want not-found", idx, b)
-		}
+	if got := bl.Entries()[1]; got != want {
+		t.Errorf("Entries()[1] = %+v, want %+v", got, want)
 	}
 }
 
@@ -73,10 +54,13 @@ func TestBookmarkAddPreservesInsertionOrder(t *testing.T) {
 	bl.Add(0x2000, "b", search.TypeInt32)
 
 	want := []uintptr{0x3000, 0x1000, 0x2000}
+	entries := bl.Entries()
+	if len(entries) != len(want) {
+		t.Fatalf("len(Entries()) = %d, want %d", len(entries), len(want))
+	}
 	for i, addr := range want {
-		b, ok := bl.Get(i)
-		if !ok || b.Addr != addr {
-			t.Errorf("entry %d = %+v, want addr 0x%x", i, b, addr)
+		if entries[i].Addr != addr {
+			t.Errorf("entry %d = %+v, want addr 0x%x", i, entries[i], addr)
 		}
 	}
 }
@@ -212,7 +196,6 @@ func TestBookmarkConcurrentAddAndEntries(t *testing.T) {
 					_ = e.Addr
 				}
 				_ = bl.Len()
-				_, _ = bl.Get(0)
 			}
 		}()
 	}

@@ -11,21 +11,18 @@ import (
 
 // ReadMaps returns all rw memory regions for pid.
 func (a *ADB) ReadMaps(pid int) ([]driver.Region, error) {
-	return a.ReadMapsFiltered(pid, driver.RegionAll, 0, 0)
-}
-
-// ReadMapsFiltered returns memory regions matching filter.
-func (a *ADB) ReadMapsFiltered(pid int, filter driver.RegionFilter, customStart, customEnd uintptr) ([]driver.Region, error) {
 	out, err := a.shellRoot(fmt.Sprintf("cat /proc/%d/maps", pid))
 	if err != nil {
 		return nil, fmt.Errorf("read maps pid %d: %w", pid, err)
 	}
+	return parseMaps(out)
+}
 
+func parseMaps(text []byte) ([]driver.Region, error) {
 	var regions []driver.Region
-	scanner := bufio.NewScanner(bytes.NewReader(out))
+	scanner := bufio.NewScanner(bytes.NewReader(text))
 	for scanner.Scan() {
-		r, ok := parseMapsLine(scanner.Text())
-		if ok && driver.MatchFilter(r, filter, customStart, customEnd) {
+		if r, ok := parseMapsLine(scanner.Text()); ok {
 			regions = append(regions, r)
 		}
 	}

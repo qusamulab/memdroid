@@ -18,6 +18,13 @@ func (a *ADB) DeviceSerial() string {
 	return a.serial
 }
 
+// setSerial requires deviceMu, which keeps the device fixed while attached.
+func (a *ADB) setSerial(serial string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.serial = serial
+}
+
 func (a *ADB) SelectDevice(serial string) error {
 	a.deviceMu.Lock()
 	defer a.deviceMu.Unlock()
@@ -30,9 +37,7 @@ func (a *ADB) SelectDevice(serial string) error {
 	if len(a.attached) > 0 {
 		return fmt.Errorf("detach all processes before changing devices")
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.serial = serial
+	a.setSerial(serial)
 	return nil
 }
 
@@ -53,9 +58,7 @@ func (a *ADB) ConnectWifi(addr string) error {
 		return fmt.Errorf("adb connect: %s", result)
 	}
 	// Auto-select the newly connected device.
-	a.mu.Lock()
-	a.serial = addr
-	a.mu.Unlock()
+	a.setSerial(addr)
 	return nil
 }
 
@@ -66,15 +69,12 @@ func (a *ADB) DisconnectWifi(addr string) error {
 	if a.fixedSerial != nil || (len(a.attached) > 0 && a.DeviceSerial() == addr) {
 		return fmt.Errorf("detach all processes before disconnecting the device")
 	}
-	_, err := a.command("disconnect", addr)
-	if err != nil {
+	if _, err := a.command("disconnect", addr); err != nil {
 		return execErr(fmt.Sprintf("adb disconnect %s", addr), err)
 	}
-	a.mu.Lock()
-	if a.serial == addr {
-		a.serial = ""
+	if a.DeviceSerial() == addr {
+		a.setSerial("")
 	}
-	a.mu.Unlock()
 	return nil
 }
 

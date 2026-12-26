@@ -1,17 +1,21 @@
 package modify
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"sync"
 	"time"
 
 	"memdroid/internal/driver"
+	"memdroid/internal/memory/poller"
 	"memdroid/internal/memory/search"
-	"memdroid/internal/poller"
 )
 
-const defaultFreezeInterval = 100 * time.Millisecond
+const (
+	defaultFreezeInterval = 100 * time.Millisecond
+	maxFreezeBytes        = 64 << 10
+)
 
 // Freezer manages a set of frozen addresses, each periodically re-written to
 // hold its value. Task lifecycle is delegated to poller.Pool.
@@ -46,20 +50,19 @@ func (f *Freezer) GetInterval() time.Duration {
 // Freeze starts a goroutine that repeatedly writes value to addr at the
 // configured interval. Returns an error if addr is already frozen.
 func (f *Freezer) Freeze(drv driver.Driver, pid int, addr uintptr, value []byte) error {
-	if len(value) == 0 || len(value) > 64<<10 {
-		return fmt.Errorf("freeze value must contain 1-65536 bytes")
+	if len(value) == 0 || len(value) > maxFreezeBytes {
+		return fmt.Errorf("freeze value must contain 1-%d bytes", maxFreezeBytes)
 	}
-	val := make([]byte, len(value))
-	copy(val, value)
-	iv := f.GetInterval()
-	if iv <= 0 {
+	val := bytes.Clone(value)
+	interval := f.GetInterval()
+	if interval <= 0 {
 		return fmt.Errorf("freeze interval must be positive")
 	}
 
-	return f.pool.StartContext(driver.Context(drv), addr, func(ctx context.Context) {
-		drv = driver.WithContext(drv, ctx)
-		f.pool.Every(ctx, iv, func() {
-			_ = drv.Poke(pid, addr, val)
+	return f.pool.Start(driver.Context(drv), addr, func(ctx context.Context) {
+		bound := driver.WithContext(drv, ctx)
+		f.pool.Every(ctx, interval, func() {
+			_ = bound.Poke(pid, addr, val)
 		})
 	})
 }

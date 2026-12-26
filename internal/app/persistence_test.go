@@ -13,7 +13,7 @@ func TestLoadRebindsSessionToLiveDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.GetBookmarks().Add(0x1000, "health", search.TypeInt32)
-	state.GetSession().SetCandidatesAs(search.TypeInt32, map[uintptr][]byte{0x1000: {0, 0, 0, 0}})
+	seedSession(state, search.Saved{Candidates: map[uintptr][]byte{0x1000: {0, 0, 0, 0}}})
 	path := filepath.Join(t.TempDir(), "state.json")
 	if err := state.Save(path); err != nil {
 		t.Fatal(err)

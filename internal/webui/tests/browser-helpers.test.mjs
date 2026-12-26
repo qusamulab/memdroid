@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { api } from "../static/js/api.js";
-import { actionArgs, escHtml } from "../static/js/ui.js";
+import { api } from "../static/js/core/api.js";
+import { actionArgs, escHtml } from "../static/js/core/ui.js";
 
 test("table action arguments preserve quotes without becoming executable HTML", () => {
   const payload = `value'"><img src=x onerror=alert(1)> & \"quoted\"`;

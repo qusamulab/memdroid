@@ -1,8 +1,6 @@
 package adb
 
 import (
-	"bufio"
-	"strings"
 	"testing"
 
 	"memdroid/internal/driver"
@@ -149,24 +147,11 @@ const mapsText = `12c00000-12d00000 rw-p 00000000 00:00 0                       
 ffffffffff600000-ffffffffff601000 --xp 00000000 00:00 0                  [vsyscall]
 `
 
-// scanMaps mirrors the loop in ReadMapsFiltered without any adb involvement.
-func scanMaps(t *testing.T, text string, filter driver.RegionFilter, customStart, customEnd uintptr) []driver.Region {
-	t.Helper()
-	var regions []driver.Region
-	sc := bufio.NewScanner(strings.NewReader(text))
-	for sc.Scan() {
-		if r, ok := parseMapsLine(sc.Text()); ok && driver.MatchFilter(r, filter, customStart, customEnd) {
-			regions = append(regions, r)
-		}
-	}
-	if err := sc.Err(); err != nil {
-		t.Fatalf("scan: %v", err)
-	}
-	return regions
-}
-
 func TestParseMapsTextKeepsOnlyWritableRegions(t *testing.T) {
-	got := scanMaps(t, mapsText, driver.RegionAll, 0, 0)
+	got, err := parseMaps([]byte(mapsText))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	want := []driver.Region{
 		{Start: 0x12c00000, End: 0x12d00000, Name: "[anon:dalvik-main space]"},
@@ -187,21 +172,28 @@ func TestParseMapsTextKeepsOnlyWritableRegions(t *testing.T) {
 
 func TestParseMapsTextWithFilters(t *testing.T) {
 	cases := []struct {
-		name        string
-		filter      driver.RegionFilter
-		customStart uintptr
-		customEnd   uintptr
-		wantStarts  []uintptr
+		name       string
+		filter     driver.RegionFilter
+		wantStarts []uintptr
 	}{
-		{"heap", driver.RegionHeap, 0, 0, []uintptr{0x7fabc00000}},
-		{"stack", driver.RegionStack, 0, 0, []uintptr{0x7ffc12345000}},
-		{"anon", driver.RegionAnon, 0, 0, []uintptr{0x7fdd000000}},
-		{"custom range", driver.RegionCustom, 0x7f8a000000, 0x7fac000000, []uintptr{0x7f8a1b2000, 0x7fabc00000}},
-		{"custom range matching nothing", driver.RegionCustom, 0x1, 0x2, nil},
+		{"heap", driver.RegionFilter{Kind: driver.RegionHeap}, []uintptr{0x7fabc00000}},
+		{"stack", driver.RegionFilter{Kind: driver.RegionStack}, []uintptr{0x7ffc12345000}},
+		{"anon", driver.RegionFilter{Kind: driver.RegionAnon}, []uintptr{0x7fdd000000}},
+		{"custom range", driver.RegionFilter{Kind: driver.RegionCustom, Start: 0x7f8a000000, End: 0x7fac000000}, []uintptr{0x7f8a1b2000, 0x7fabc00000}},
+		{"custom range matching nothing", driver.RegionFilter{Kind: driver.RegionCustom, Start: 0x1, End: 0x2}, nil},
+	}
+	regions, err := parseMaps([]byte(mapsText))
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := scanMaps(t, mapsText, c.filter, c.customStart, c.customEnd)
+			var got []driver.Region
+			for _, r := range regions {
+				if c.filter.Match(r) {
+					got = append(got, r)
+				}
+			}
 			if len(got) != len(c.wantStarts) {
 				t.Fatalf("got %d regions, want %d: %+v", len(got), len(c.wantStarts), got)
 			}

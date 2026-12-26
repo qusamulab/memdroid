@@ -1,8 +1,8 @@
-import { bindActions } from "./actions.js";
+import { bindActions } from "./core/actions.js";
 import { actions, loaders } from "./registry.js";
-import { refreshStatus } from "./status.js";
-import { log, showPanel } from "./ui.js";
-import { startWatch } from "./watch.js";
+import { refreshStatus } from "./core/status.js";
+import { byId, log, showPanel } from "./core/ui.js";
+import { startWatch } from "./panels/watch.js";
 
 bindActions(actions);
 
@@ -23,6 +23,6 @@ async function poll() {
 setTimeout(poll, 2000);
 
 document.addEventListener("candidateschanged", () => {
-  if (document.getElementById("panel-candidates").classList.contains("active"))
+  if (byId("panel-candidates").classList.contains("active"))
     void loaders.candidates(0);
 });

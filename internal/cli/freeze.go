@@ -24,11 +24,11 @@ func setFreezeInterval(c *cmd) {
 }
 
 func freezeAt(c *cmd) {
-	addr, ok := c.parseAddr("Address (hex): ")
+	addr, ok := c.promptAddr(addrLabel)
 	if !ok {
 		return
 	}
-	val, ok := c.parseValue("Value to freeze: ")
+	val, ok := c.promptValue("Value to freeze: ")
 	if !ok {
 		return
 	}
@@ -49,7 +49,7 @@ func freezeAllCandidates(c *cmd) {
 }
 
 func unfreezeAt(c *cmd) {
-	addr, ok := c.parseAddr("Address (hex): ")
+	addr, ok := c.promptAddr(addrLabel)
 	if !ok {
 		return
 	}

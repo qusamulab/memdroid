@@ -16,6 +16,7 @@ type attachment struct {
 	identity string
 }
 
+// processIdentifier is implemented by drivers that can detect PID reuse.
 type processIdentifier interface {
 	ProcessIdentity(pid int) (string, error)
 }
@@ -26,7 +27,10 @@ type AttachedProcess struct {
 	Name string
 }
 
-var ErrProcessNotAttached = errors.New("pid is not attached")
+var (
+	ErrProcessNotAttached = errors.New("pid is not attached")
+	errClosing            = errors.New("application is closing")
+)
 
 // FindProcessByName returns all processes whose name contains substr.
 func (s *State) FindProcessByName(substr string) ([]driver.ProcessInfo, error) {
@@ -53,26 +57,23 @@ func (s *State) Attach(pid int, name string) error {
 		return fmt.Errorf("pid must be positive")
 	}
 	if s.closed {
-		return fmt.Errorf("application is closing")
+		return errClosing
 	}
 	if err := s.drv.Attach(pid); err != nil {
 		return err
 	}
-	identity := rand.Text()
-	if d, ok := s.drv.(processIdentifier); ok {
-		var err error
-		identity, err = d.ProcessIdentity(pid)
-		if err != nil {
-			resumeErr := s.drv.Detach(pid)
-			if resumeErr != nil {
-				s.mu.Lock()
-				pending := s.attached[pid]
-				pending.name = name
-				s.attached[pid] = pending
-				s.mu.Unlock()
-			}
-			return errors.Join(err, resumeErr)
+	identity, err := s.identify(pid)
+	if err != nil {
+		resumeErr := s.drv.Detach(pid)
+		if resumeErr != nil {
+			// The process is still paused. Track it so Close can retry.
+			s.mu.Lock()
+			pending := s.attached[pid]
+			pending.name = name
+			s.attached[pid] = pending
+			s.mu.Unlock()
 		}
+		return errors.Join(err, resumeErr)
 	}
 	s.stopActive()
 	s.mu.Lock()
@@ -80,6 +81,15 @@ func (s *State) Attach(pid int, name string) error {
 	s.attached[pid] = attachment{name: name, identity: identity}
 	s.activateLocked(pid)
 	return nil
+}
+
+// identify returns a value that changes when pid is reused by another process.
+// Without driver support it is unique, so saved candidates never match it.
+func (s *State) identify(pid int) (string, error) {
+	if d, ok := s.drv.(processIdentifier); ok {
+		return d.ProcessIdentity(pid)
+	}
+	return rand.Text(), nil
 }
 
 // SwitchProcess activates an already attached process with a fresh session.
@@ -104,6 +114,36 @@ func (s *State) activateLocked(pid int) {
 	s.pid = pid
 	s.target = newTarget(s.drv, pid)
 	s.newSessionLocked()
+}
+
+// deactivateLocked requires s.mu to be held for writing.
+func (s *State) deactivateLocked() {
+	s.pid, s.session, s.target = 0, nil, nil
+}
+
+// stopActive revokes the active target and joins its background work. It is
+// called with processMu held, without holding the status lock.
+func (s *State) stopActive() {
+	s.mu.RLock()
+	target, sess := s.target, s.session
+	s.mu.RUnlock()
+	if sess != nil {
+		s.mu.Lock()
+		s.valueType = sess.Type()
+		s.mu.Unlock()
+		sess.Invalidate()
+	}
+	if target != nil {
+		target.lease.cancel()
+	}
+	s.Freezer.UnfreezeAll()
+	s.Watcher.UnwatchAll()
+	s.AlertWatcher.RemoveAll()
+	if target != nil {
+		target.lease.revoke()
+	}
+	s.UndoStack.Clear()
+	s.snapshots.clear()
 }
 
 func (s *State) GetPID() int {
@@ -145,12 +185,13 @@ func (s *State) Detach() (detached int, next AttachedProcess, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.attached, pid)
-	for _, p := range s.sortedAttachedLocked() {
-		s.activateLocked(p.PID)
-		return pid, p, nil
+	remaining := s.sortedAttachedLocked()
+	if len(remaining) == 0 {
+		s.deactivateLocked()
+		return pid, AttachedProcess{}, nil
 	}
-	s.pid, s.session, s.target = 0, nil, nil
-	return pid, AttachedProcess{}, nil
+	s.activateLocked(remaining[0].PID)
+	return pid, remaining[0], nil
 }
 
 // Close rejects future attachments, joins background work and resumes every
@@ -171,7 +212,7 @@ func (s *State) Close() error {
 		s.mu.Unlock()
 	}
 	s.mu.Lock()
-	s.pid, s.session, s.target = 0, nil, nil
+	s.deactivateLocked()
 	s.mu.Unlock()
 	return errors.Join(errs...)
 }

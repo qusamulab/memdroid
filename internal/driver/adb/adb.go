@@ -14,24 +14,27 @@ import (
 	"memdroid/internal/driver"
 )
 
-// execErr enriches an exec error with the stderr output from the failed command.
-func execErr(op string, err error) error {
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
-		detail := strings.TrimSpace(string(exitErr.Stderr))
-		return fmt.Errorf("%s: %s", op, detail)
-	}
-	return fmt.Errorf("%s: %w", op, err)
-}
+// commandTimeout bounds a single adb invocation, including a stalled transport.
+const commandTimeout = 30 * time.Second
+
+var _ driver.Driver = (*ADB)(nil)
 
 // ADB implements driver.Driver using the adb CLI.
+//
+// New returns the shared instance that selects devices and attaches processes.
+// WithContext derives operation bindings from it, which only carry ctx and
+// fixedSerial.
 type ADB struct {
-	deviceMu    sync.Mutex
-	attached    map[int]struct{}
+	// deviceMu serializes attach/detach with device changes and guards attached.
+	deviceMu sync.Mutex
+	attached map[int]struct{}
+
+	// mu guards serial, so status reads never wait for device I/O.
+	mu     sync.RWMutex
+	serial string // empty = use the single connected device
+
 	ctx         context.Context
 	fixedSerial *string
-	mu          sync.RWMutex
-	serial      string // empty = use the single connected device
 }
 
 // New returns a new ADB driver. Call SelectDevice before use when multiple
@@ -39,34 +42,6 @@ type ADB struct {
 func New() *ADB {
 	return &ADB{attached: make(map[int]struct{})}
 }
-
-// shell runs "adb [-s serial] shell <args...>" and returns combined output.
-func (a *ADB) shell(args ...string) ([]byte, error) {
-	cmdArgs := a.baseArgs("shell")
-	cmdArgs = append(cmdArgs, args...)
-	out, err := a.command(cmdArgs...)
-	if err != nil {
-		return nil, execErr(fmt.Sprintf("adb shell %s", strings.Join(args, " ")), err)
-	}
-	return out, nil
-}
-
-// shellRoot runs a command as root: adb shell su -c '<cmd>'.
-func (a *ADB) shellRoot(cmd string) ([]byte, error) {
-	return a.shell("su", "-c", cmd)
-}
-
-// baseArgs prepends [-s serial] when a device is selected.
-func (a *ADB) baseArgs(verb string) []string {
-	s := a.DeviceSerial()
-	if s != "" {
-		return []string{"-s", s, verb}
-	}
-	return []string{verb}
-}
-
-// Compile-time check.
-var _ driver.Driver = (*ADB)(nil)
 
 // Context returns the lifetime of this transport binding.
 func (a *ADB) Context() context.Context {
@@ -83,8 +58,30 @@ func (a *ADB) WithContext(ctx context.Context) driver.Driver {
 	return &ADB{ctx: ctx, fixedSerial: &serial}
 }
 
+// shell runs "adb [-s serial] shell <args...>" and returns its stdout.
+func (a *ADB) shell(args ...string) ([]byte, error) {
+	out, err := a.command(append(a.baseArgs("shell"), args...)...)
+	if err != nil {
+		return nil, execErr(fmt.Sprintf("adb shell %s", strings.Join(args, " ")), err)
+	}
+	return out, nil
+}
+
+// shellRoot runs a command as root: adb shell su -c '<cmd>'.
+func (a *ADB) shellRoot(cmd string) ([]byte, error) {
+	return a.shell("su", "-c", cmd)
+}
+
+// baseArgs prepends [-s serial] when a device is selected.
+func (a *ADB) baseArgs(verb string) []string {
+	if s := a.DeviceSerial(); s != "" {
+		return []string{"-s", s, verb}
+	}
+	return []string{verb}
+}
+
 func (a *ADB) command(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(a.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(a.Context(), commandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "adb", args...)
 	cmd.WaitDelay = time.Second
@@ -93,4 +90,14 @@ func (a *ADB) command(args ...string) ([]byte, error) {
 		return nil, ctx.Err()
 	}
 	return out, err
+}
+
+// execErr enriches an exec error with the stderr output from the failed command.
+func execErr(op string, err error) error {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
+		detail := strings.TrimSpace(string(exitErr.Stderr))
+		return fmt.Errorf("%s: %s", op, detail)
+	}
+	return fmt.Errorf("%s: %w", op, err)
 }

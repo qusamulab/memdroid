@@ -34,16 +34,15 @@ func attachByName(c *cmd) {
 		c.println("No matching process found")
 		return
 	}
-	if len(matches) == 1 {
-		c.doAttach(matches[0].PID, matches[0].Name)
-		return
-	}
-	for i, p := range matches {
-		c.printf("  %d. [%d] %s\n", i+1, p.PID, p.Name)
-	}
-	idx, ok := c.choose("Select: ", len(matches))
-	if !ok {
-		return
+	idx := 0
+	if len(matches) > 1 {
+		for i, p := range matches {
+			c.printf("  %d. [%d] %s\n", i+1, p.PID, p.Name)
+		}
+		var ok bool
+		if idx, ok = c.choose("Select: ", len(matches)); !ok {
+			return
+		}
 	}
 	c.doAttach(matches[idx].PID, matches[idx].Name)
 }
@@ -66,10 +65,10 @@ func switchProcess(c *cmd) {
 		c.println("No attached processes")
 		return
 	}
-	current := c.st.GetPID()
+	active := c.st.GetPID()
 	c.println("Attached processes:")
 	for i, p := range procs {
-		c.printf("  %s%d. [%d] %s\n", activeMarker(p.PID, current), i+1, p.PID, processName(p.Name))
+		c.printf("  %s%d. [%d] %s\n", activeMarker(p.PID, active), i+1, p.PID, processName(p.Name))
 	}
 	idx, ok := c.choose("Switch to: ", len(procs))
 	if !ok {
@@ -89,9 +88,9 @@ func listAttached(c *cmd) {
 		c.println("No attached processes")
 		return
 	}
-	current := c.st.GetPID()
+	active := c.st.GetPID()
 	for _, p := range procs {
-		c.printf("  %s[%d] %s\n", activeMarker(p.PID, current), p.PID, processName(p.Name))
+		c.printf("  %s[%d] %s\n", activeMarker(p.PID, active), p.PID, processName(p.Name))
 	}
 }
 

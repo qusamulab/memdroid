@@ -50,32 +50,6 @@ func TestParseStringEncoding(t *testing.T) {
 	}
 }
 
-func TestStringEncodingString(t *testing.T) {
-	cases := []struct {
-		enc  StringEncoding
-		want string
-	}{
-		{EncodingUTF8, "utf8"},
-		{EncodingUTF16LE, "utf16le"},
-		{StringEncoding(99), "utf8"}, // anything not UTF-16LE reads back as utf8
-	}
-	for _, c := range cases {
-		if got := c.enc.String(); got != c.want {
-			t.Errorf("StringEncoding(%d).String() = %q, want %q", c.enc, got, c.want)
-		}
-	}
-	// Every accepted spelling of a canonical name must round-trip.
-	for _, name := range []string{"utf8", "utf16le"} {
-		enc, err := ParseStringEncoding(name)
-		if err != nil {
-			t.Fatalf("ParseStringEncoding(%q): %v", name, err)
-		}
-		if got := enc.String(); got != name {
-			t.Errorf("round-trip %q -> %v -> %q", name, enc, got)
-		}
-	}
-}
-
 func TestStringBytes(t *testing.T) {
 	cases := []struct {
 		name string
@@ -161,11 +135,11 @@ func TestSearchString(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := drivertest.New(drivertest.Region{Start: base, Name: "[heap]", Data: bytes.Clone(data)})
 
-			res, err := SearchString(f, 1, c.needle, c.enc)
+			res, err := NewSession(1, TypeInt32, f).SearchString(c.needle, c.enc)
 			if err != nil {
 				t.Fatalf("SearchString(%q, %v): %v", c.needle, c.enc, err)
 			}
-			if got := res.Addrs(); !slices.Equal(got, c.wantAddrs) {
+			if got := matchAddrs(res); !slices.Equal(got, c.wantAddrs) {
 				t.Fatalf("Addrs() = %#x, want %#x", got, c.wantAddrs)
 			}
 			for _, m := range res.Matches {
@@ -180,7 +154,7 @@ func TestSearchString(t *testing.T) {
 func TestSearchStringEmpty(t *testing.T) {
 	f := drivertest.New(drivertest.Region{Start: 0x1000, Name: "[heap]", Data: regionData(16, nil)})
 	for _, enc := range []StringEncoding{EncodingUTF8, EncodingUTF16LE} {
-		if _, err := SearchString(f, 1, "", enc); err == nil {
+		if _, err := NewSession(1, TypeInt32, f).SearchString("", enc); err == nil {
 			t.Errorf("SearchString(%q, %v) = nil error, want %q", "", enc, "empty string")
 		} else if !strings.Contains(err.Error(), "empty string") {
 			t.Errorf("error = %q, want it to contain %q", err, "empty string")

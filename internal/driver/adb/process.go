@@ -60,16 +60,11 @@ func (a *ADB) Attach(pid int) error {
 		if len(devices) != 1 {
 			return fmt.Errorf("select exactly one device before attaching")
 		}
-		a.mu.Lock()
-		a.serial = devices[0]
-		a.mu.Unlock()
+		a.setSerial(devices[0])
 	}
 
 	if err := a.signal(pid, "STOP"); err != nil {
 		return fmt.Errorf("attach (SIGSTOP) pid %d: %w", pid, err)
-	}
-	if a.attached == nil {
-		a.attached = make(map[int]struct{})
 	}
 	a.attached[pid] = struct{}{}
 	return nil

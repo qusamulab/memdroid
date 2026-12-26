@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -11,15 +12,13 @@ import (
 func setValueType(c *cmd) {
 	names := search.ValueTypeNames()
 	labels := make([]string, len(names))
-	choices := make(map[string]string, len(names))
 	for i, name := range names {
-		key := strconv.Itoa(i + 1)
-		labels[i] = key + "=" + name
-		choices[key] = name
+		labels[i] = fmt.Sprintf("%d=%s", i+1, name)
 	}
 	c.println("Types:", strings.Join(labels, "  "))
-	vt, err := search.ParseValueType(choices[c.prompt("Type: ")])
-	if err != nil {
+	n, err := strconv.Atoi(c.prompt("Type: "))
+	vt := search.ValueType(n - 1)
+	if err != nil || !vt.Valid() {
 		c.println("Invalid type")
 		return
 	}
@@ -30,31 +29,28 @@ func setValueType(c *cmd) {
 func searchFiltered(c *cmd) {
 	c.println("Region: 1=all  2=heap  3=stack  4=anon  5=custom range")
 	var filter driver.RegionFilter
-	var customStart, customEnd uintptr
 	switch c.prompt("Region: ") {
 	case "2":
-		filter = driver.RegionHeap
+		filter.Kind = driver.RegionHeap
 	case "3":
-		filter = driver.RegionStack
+		filter.Kind = driver.RegionStack
 	case "4":
-		filter = driver.RegionAnon
+		filter.Kind = driver.RegionAnon
 	case "5":
-		filter = driver.RegionCustom
+		filter.Kind = driver.RegionCustom
 		var ok bool
-		if customStart, ok = c.parseAddr("Start address (hex): "); !ok {
+		if filter.Start, ok = c.promptAddr("Start address (hex): "); !ok {
 			return
 		}
-		if customEnd, ok = c.parseAddr("End address (hex): "); !ok {
+		if filter.End, ok = c.promptAddr("End address (hex): "); !ok {
 			return
 		}
-	default:
-		filter = driver.RegionAll
 	}
-	runValueSearch(c, filter, customStart, customEnd)
+	runValueSearch(c, filter)
 }
 
 func showCandidates(c *cmd) {
-	candidates, total, vt := c.Session.TypedPage(0, maxRows)
+	candidates, total, vt := c.Session.Page(0, maxRows)
 	for _, candidate := range candidates {
 		c.printf("  0x%x = %s\n", candidate.Addr, search.FormatValue(candidate.Value, vt))
 	}
@@ -64,20 +60,19 @@ func showCandidates(c *cmd) {
 }
 
 func searchValue(c *cmd) {
-	runValueSearch(c, driver.RegionAll, 0, 0)
+	runValueSearch(c, driver.RegionFilter{})
 }
 
-func runValueSearch(c *cmd, region driver.RegionFilter, start, end uintptr) {
-	val, ok := c.parseValue("Value: ")
+func runValueSearch(c *cmd, filter driver.RegionFilter) {
+	val, ok := c.promptValue("Value: ")
 	if !ok {
 		return
 	}
-	sess := c.Session
-	if err := sess.SearchTyped(val, c.ValueType, region, start, end); err != nil {
+	if err := c.Session.Search(val, c.ValueType, filter); err != nil {
 		c.printf("Search failed: %v\n", err)
 		return
 	}
-	summary := sess.Summary()
+	summary := c.Session.Summary()
 	c.printf("Found %d addresses\n", summary.Candidates)
 	if summary.Truncated {
 		c.println("Candidate limit reached; narrow the value or region.")
@@ -89,7 +84,7 @@ func filterAction(mode search.FilterMode) action {
 		var value []byte
 		if mode == search.FilterValue {
 			var ok bool
-			if value, ok = c.parseValue("Value: "); !ok {
+			if value, ok = c.promptValue("Value: "); !ok {
 				return
 			}
 		}

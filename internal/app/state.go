@@ -13,17 +13,24 @@ import (
 // State is the single shared mutable state of the tool.
 // Both the CLI and HTTP server read/write through this struct.
 type State struct {
-	processMu sync.Mutex // serializes attach, switch and detach across CLI/API
-	mu        sync.RWMutex
-	target    *targetDriver
+	drv driver.Driver
+
+	// processMu serializes attach, switch, detach, load and close across
+	// CLI/API, and guards closed. It is taken before mu and may be held during
+	// device I/O.
+	processMu sync.Mutex
 	closed    bool
-	drv       driver.Driver
-	pid       int
-	valueType search.ValueType
+
+	// mu guards the fields below and is never held during device I/O.
+	mu        sync.RWMutex
+	attached  map[int]attachment // keyed by PID
+	pid       int                // active process, or 0
+	target    *targetDriver
 	session   *search.Session
+	valueType search.ValueType // used while there is no session
+
 	bookmarks *store.BookmarkList
 	snapshots *snapshotStore
-	attached  map[int]attachment // keyed by PID
 
 	Freezer      *modify.Freezer
 	UndoStack    *modify.UndoStack
@@ -57,8 +64,5 @@ func (s *State) GetDriver() driver.Driver {
 	return inactive
 }
 
-func (s *State) GetBookmarks() *store.BookmarkList {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.bookmarks
-}
+// GetBookmarks returns the one list used for the lifetime of the state.
+func (s *State) GetBookmarks() *store.BookmarkList { return s.bookmarks }

@@ -47,8 +47,7 @@ func TestSetValueTypePropagatesIntoLiveSession(t *testing.T) {
 func TestSetValueTypeDiscardsCandidates(t *testing.T) {
 	s, _ := newTestState()
 	mustAttach(t, s, 1, "app")
-	sess := s.GetSession()
-	sess.SetCandidates(map[uintptr][]byte{0x1000: {1, 0, 0, 0}, 0x1004: {2, 0, 0, 0}})
+	sess := seedSession(s, search.Saved{Candidates: map[uintptr][]byte{0x1000: {1, 0, 0, 0}, 0x1004: {2, 0, 0, 0}}})
 
 	if !sess.HasCandidates() {
 		t.Fatal("session should have candidates before the type change")
@@ -67,8 +66,7 @@ func TestSetValueTypeDiscardsCandidates(t *testing.T) {
 func TestSetValueTypeToSameTypeKeepsCandidates(t *testing.T) {
 	s, _ := newTestState()
 	mustAttach(t, s, 1, "app")
-	sess := s.GetSession()
-	sess.SetCandidates(map[uintptr][]byte{0x1000: {1, 0, 0, 0}})
+	sess := seedSession(s, search.Saved{Candidates: map[uintptr][]byte{0x1000: {1, 0, 0, 0}}})
 
 	s.SetValueType(search.TypeInt32) // already int32
 
@@ -98,9 +96,7 @@ func TestStatusTracksActiveSession(t *testing.T) {
 		t.Fatalf("unexpected detached status: %+v", got)
 	}
 	mustAttach(t, s, 7, "app")
-	sess := s.GetSession()
-	sess.SetCandidatesAs(search.TypeFloat32, map[uintptr][]byte{0x1000: {0, 0, 0, 0}})
-	sess.SetTruncated(true)
+	seedSession(s, search.Saved{ValueType: search.TypeFloat32, Candidates: map[uintptr][]byte{0x1000: {0, 0, 0, 0}}, Truncated: true})
 	want := Status{PID: 7, Summary: search.Summary{ValueType: search.TypeFloat32, Candidates: 1, Truncated: true}}
 	if got := s.Status(); got != want {
 		t.Fatalf("status = %+v, want %+v", got, want)

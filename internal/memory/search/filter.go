@@ -9,6 +9,7 @@ import (
 	"memdroid/internal/driver"
 )
 
+// FilterMode selects which candidates survive a filter pass.
 type FilterMode int
 
 const (
@@ -19,8 +20,50 @@ const (
 	FilterValue
 )
 
+// filterModeNames is indexed by FilterMode.
+var filterModeNames = [...]string{
+	FilterChanged:   "changed",
+	FilterUnchanged: "unchanged",
+	FilterIncreased: "increased",
+	FilterDecreased: "decreased",
+	FilterValue:     "value",
+}
+
+// ParseFilterMode converts a string name to FilterMode.
+func ParseFilterMode(s string) (FilterMode, error) {
+	if i := slices.Index(filterModeNames[:], s); i >= 0 {
+		return FilterMode(i), nil
+	}
+	return 0, fmt.Errorf("unknown filter mode %q", s)
+}
+
 func (m FilterMode) valid() bool {
-	return m >= FilterChanged && m <= FilterValue
+	return m >= 0 && int(m) < len(filterModeNames)
+}
+
+func (m FilterMode) String() string {
+	if !m.valid() {
+		return "unknown"
+	}
+	return filterModeNames[m]
+}
+
+// keep reports whether a candidate that changed from prev to cur survives.
+// Only FilterValue uses target.
+func (m FilterMode) keep(cur, prev, target []byte, vt ValueType) bool {
+	switch m {
+	case FilterChanged:
+		return !bytes.Equal(cur, prev)
+	case FilterUnchanged:
+		return bytes.Equal(cur, prev)
+	case FilterIncreased:
+		return CompareValues(cur, prev, vt) > 0
+	case FilterDecreased:
+		return CompareValues(cur, prev, vt) < 0
+	case FilterValue:
+		return bytes.Equal(cur, target)
+	}
+	return false
 }
 
 // Filter narrows the candidate list by re-reading current values and applying mode.
@@ -34,113 +77,31 @@ func (s *Session) Filter(mode FilterMode, target []byte) error {
 		return err
 	}
 	defer op.finish()
-	pid, vt, drv := op.pid, op.vt, op.drv
 	if mode == FilterValue && len(target) == 0 {
 		return fmt.Errorf("filter %q requires a target value", mode)
 	}
 
-	regions, err := drv.ReadMaps(pid)
+	regions, err := op.drv.ReadMaps(op.pid)
 	if err != nil {
 		return fmt.Errorf("filter: read maps: %w", err)
 	}
 	slices.SortFunc(regions, func(a, b driver.Region) int { return cmp.Compare(a.Start, b.Start) })
 
-	entries, _ := planFilterReads(op.candidates, regions)
-	next := make(map[uintptr][]byte, len(entries))
-	// Entries are sorted. Retain only one bounded window, releasing each buffer
-	// as soon as its candidates have been consumed, including across regions.
-	var buf []byte
-	var base uintptr
-	cachedRegion := -1
-	for _, e := range entries {
+	next := make(map[uintptr][]byte, len(op.candidates))
+	reader := windowReader{drv: op.drv, pid: op.pid, regions: regions}
+	for _, addr := range sortedKeys(op.candidates) {
 		if op.ctx.Err() != nil {
 			return ErrSearchConflict
 		}
-		sz := len(e.prev)
-		if vt != TypeBytes {
-			sz = vt.Size()
+		prev := op.candidates[addr]
+		size := len(prev)
+		if op.vt != TypeBytes {
+			size = op.vt.Size()
 		}
-		var cur []byte
-		if e.regIdx >= 0 {
-			if cachedRegion != e.regIdx || e.addr < base || e.addr-base+uintptr(sz) > uintptr(len(buf)) {
-				base = e.addr
-				cachedRegion = e.regIdx
-				r := regions[e.regIdx]
-				n := min(scanChunkBytes, int(r.End-base))
-				buf, _ = drv.ReadRegion(pid, base, n)
-			}
-			off := int(e.addr - base)
-			if off >= 0 && off+sz <= len(buf) {
-				cur = buf[off : off+sz]
-			}
-		}
-		if cur == nil {
-			c, readErr := drv.Peek(pid, e.addr, sz)
-			if readErr != nil || len(c) != sz {
-				continue
-			}
-			cur = c
-		}
-
-		if filterKeep(mode, cur, e.prev, target, vt) {
-			next[e.addr] = bytes.Clone(cur)
+		cur, ok := reader.read(addr, size)
+		if ok && mode.keep(cur, prev, target, op.vt) {
+			next[addr] = bytes.Clone(cur)
 		}
 	}
-
-	return op.commit(vt, next, op.truncated)
-}
-
-// candEntry pairs a candidate with the index of the region containing it.
-type candEntry struct {
-	addr   uintptr
-	prev   []byte
-	regIdx int
-}
-
-// planFilterReads pairs every candidate with its containing region (via binary
-// search over the sorted region list) and reports which regions must be read.
-func planFilterReads(snap map[uintptr][]byte, regions []driver.Region) (entries []candEntry, needed map[int]struct{}) {
-	regionFor := func(addr uintptr) int {
-		i, _ := slices.BinarySearchFunc(regions, addr, func(r driver.Region, a uintptr) int {
-			return cmp.Compare(r.Start, a)
-		})
-		// BinarySearchFunc returns the first region with Start >= addr; the
-		// containing region is that one (exact hit) or the one before it.
-		if i < len(regions) && regions[i].Start == addr {
-			return i
-		}
-		i--
-		if i >= 0 && addr < regions[i].End {
-			return i
-		}
-		return -1
-	}
-
-	entries = make([]candEntry, 0, len(snap))
-	needed = make(map[int]struct{})
-	for addr, prev := range snap {
-		idx := regionFor(addr)
-		entries = append(entries, candEntry{addr: addr, prev: prev, regIdx: idx})
-		if idx >= 0 {
-			needed[idx] = struct{}{}
-		}
-	}
-	slices.SortFunc(entries, func(a, b candEntry) int { return cmp.Compare(a.addr, b.addr) })
-	return entries, needed
-}
-
-func filterKeep(mode FilterMode, cur, prev, target []byte, vt ValueType) bool {
-	switch mode {
-	case FilterChanged:
-		return !bytes.Equal(cur, prev)
-	case FilterUnchanged:
-		return bytes.Equal(cur, prev)
-	case FilterIncreased:
-		return CompareValues(cur, prev, vt) > 0
-	case FilterDecreased:
-		return CompareValues(cur, prev, vt) < 0
-	case FilterValue:
-		return bytes.Equal(cur, target)
-	}
-	return false
+	return op.commit(op.vt, next, op.truncated)
 }

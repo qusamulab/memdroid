@@ -160,10 +160,6 @@ func (f *Fake) Poke(_ int, addr uintptr, data []byte) error {
 	return fmt.Errorf("poke 0x%x: unmapped", addr)
 }
 
-func (f *Fake) ReadBytes(pid int, addr uintptr, n int) ([]byte, error) {
-	return f.Peek(pid, addr, n)
-}
-
 func (f *Fake) ReadRegion(_ int, addr uintptr, size int) ([]byte, error) {
 	f.mu.Lock()
 	f.RegionReads++
@@ -193,19 +189,12 @@ func (f *Fake) read(addr uintptr, size int) ([]byte, error) {
 	return nil, fmt.Errorf("read 0x%x: unmapped", addr)
 }
 
-func (f *Fake) ReadMaps(pid int) ([]driver.Region, error) {
-	return f.ReadMapsFiltered(pid, driver.RegionAll, 0, 0)
-}
-
-func (f *Fake) ReadMapsFiltered(_ int, filter driver.RegionFilter, customStart, customEnd uintptr) ([]driver.Region, error) {
+func (f *Fake) ReadMaps(int) ([]driver.Region, error) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	var out []driver.Region
-	for _, r := range f.regions {
-		dr := driver.Region{Start: r.Start, End: r.Start + uintptr(len(r.Data)), Name: r.Name}
-		if driver.MatchFilter(dr, filter, customStart, customEnd) {
-			out = append(out, dr)
-		}
+	out := make([]driver.Region, len(f.regions))
+	for i, r := range f.regions {
+		out[i] = driver.Region{Start: r.Start, End: r.Start + uintptr(len(r.Data)), Name: r.Name}
 	}
 	return out, nil
 }

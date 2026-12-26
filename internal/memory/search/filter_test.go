@@ -34,7 +34,7 @@ func newFilterSession(t *testing.T) (*Session, *drivertest.Fake) {
 	})
 
 	s := NewSession(1, TypeInt32, f)
-	if err := s.Search(le32(100)); err != nil {
+	if err := searchAll(s, le32(100)); err != nil {
 		t.Fatalf("setup search: %v", err)
 	}
 	if got, want := s.CandidateCount(), 4; got != want {
@@ -97,7 +97,7 @@ func TestFilterModes(t *testing.T) {
 // memAt reads sz bytes at addr through the session's driver.
 func memAt(t *testing.T, s *Session, addr uintptr, sz int) []byte {
 	t.Helper()
-	drv := s.Driver()
+	drv := s.drv
 	b, err := drv.Peek(1, addr, sz)
 	if err != nil {
 		t.Fatalf("peek 0x%x: %v", addr, err)
@@ -222,7 +222,7 @@ func TestFilterDropsUnmappedCandidates(t *testing.T) {
 	s, _ := newFilterSession(t)
 	snap := s.Snapshot()
 	snap[0x99000000] = le32(100) // never mapped in the fake
-	s.SetCandidates(snap)
+	seed(s, snap)
 
 	if err := s.Filter(FilterUnchanged, nil); err != nil {
 		t.Fatalf("Filter: %v", err)
@@ -241,7 +241,7 @@ func TestFilterBytesUsesCandidateLength(t *testing.T) {
 		Data:  regionData(16, map[int][]byte{0: {0xde, 0xad, 0xbe}, 8: {0xde, 0xad, 0xbe}}),
 	})
 	s := NewSession(1, TypeBytes, f)
-	if err := s.Search([]byte{0xde, 0xad, 0xbe}); err != nil {
+	if err := searchAll(s, []byte{0xde, 0xad, 0xbe}); err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 	if got, want := s.CandidateCount(), 2; got != want {
@@ -261,7 +261,7 @@ func TestFilterBytesUsesCandidateLength(t *testing.T) {
 	}
 }
 
-func TestFilterKeep(t *testing.T) {
+func TestFilterModeKeep(t *testing.T) {
 	cases := []struct {
 		name            string
 		mode            FilterMode
@@ -286,8 +286,8 @@ func TestFilterKeep(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := filterKeep(c.mode, c.cur, c.prev, c.targ, c.vt); got != c.want {
-				t.Errorf("filterKeep(%v) = %v, want %v", c.mode, got, c.want)
+			if got := c.mode.keep(c.cur, c.prev, c.targ, c.vt); got != c.want {
+				t.Errorf("%v.keep() = %v, want %v", c.mode, got, c.want)
 			}
 		})
 	}

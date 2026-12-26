@@ -23,9 +23,22 @@ type ctEntry struct {
 	VariableType string `xml:"VariableType"`
 }
 
-// ImportCT parses a CheatEngine .CT file and returns bookmarks.
+// ImportCT appends the entries of a CheatEngine .CT file as a single change and
+// returns how many were added.
+func (bl *BookmarkList) ImportCT(path string) (int, error) {
+	entries, err := readCT(path)
+	if err != nil {
+		return 0, err
+	}
+	bl.mu.Lock()
+	defer bl.mu.Unlock()
+	bl.entries = append(bl.entries, entries...)
+	return len(entries), nil
+}
+
+// readCT parses a CheatEngine .CT file and returns bookmarks.
 // It extracts address and description from each <CheatEntry> element.
-func ImportCT(path string) ([]Bookmark, error) {
+func readCT(path string) ([]Bookmark, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read CT file: %w", err)
@@ -64,7 +77,6 @@ func ImportCT(path string) ([]Bookmark, error) {
 // Addresses may be hex (with or without 0x prefix) or module+offset notation.
 func parseCTAddress(s string) (uintptr, error) {
 	s = strings.TrimSpace(s)
-	// Remove quotes if present
 	s = strings.Trim(s, "\"")
 
 	// Handle module+offset like "game.exe+1A2B" — keep only the offset.
@@ -76,7 +88,6 @@ func parseCTAddress(s string) (uintptr, error) {
 		}
 	}
 
-	// Strip 0x prefix
 	s = strings.TrimPrefix(s, "0x")
 	s = strings.TrimPrefix(s, "0X")
 
@@ -116,16 +127,4 @@ func ctVariableType(s string) search.ValueType {
 	default:
 		return search.TypeInt32
 	}
-}
-
-// ImportCT appends one parsed file as a single change to the list.
-func (bl *BookmarkList) ImportCT(path string) (int, error) {
-	entries, err := ImportCT(path)
-	if err != nil {
-		return 0, err
-	}
-	bl.mu.Lock()
-	defer bl.mu.Unlock()
-	bl.entries = append(bl.entries, entries...)
-	return len(entries), nil
 }

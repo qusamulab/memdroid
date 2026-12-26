@@ -12,6 +12,7 @@ import (
 	"memdroid/internal/driver"
 	"memdroid/internal/memory/search"
 	"memdroid/internal/memory/watch"
+	"memdroid/internal/server/api"
 	"memdroid/internal/server/wswatch"
 	"memdroid/internal/webui"
 )
@@ -51,8 +52,6 @@ func New(cfg Config, state *app.State, devices driver.DeviceManager) (*Server, e
 		return nil, err
 	}
 	hub := wswatch.NewHub()
-	h := &handler{state: state, devices: devices, fileRoot: cfg.FileRoot}
-
 	srv := &Server{hub: hub}
 
 	// Push watch and alert activity to connected browsers. These are
@@ -61,7 +60,7 @@ func New(cfg Config, state *app.State, devices driver.DeviceManager) (*Server, e
 		state.Watcher.OnChange(func(ev watch.ChangeEvent) {
 			hub.Broadcast(wswatch.Event{
 				Kind: "change",
-				Addr: hexAddr(ev.Addr).String(),
+				Addr: api.FormatAddr(ev.Addr),
 				Prev: ev.Prev,
 				Cur:  ev.Cur,
 			})
@@ -69,7 +68,7 @@ func New(cfg Config, state *app.State, devices driver.DeviceManager) (*Server, e
 		state.AlertWatcher.OnAlert(func(ev watch.AlertEvent) {
 			hub.Broadcast(wswatch.Event{
 				Kind:      "alert",
-				Addr:      hexAddr(ev.Addr).String(),
+				Addr:      api.FormatAddr(ev.Addr),
 				Cur:       ev.Value,
 				Condition: ev.Condition,
 				Triggered: ev.Triggered,
@@ -80,9 +79,7 @@ func New(cfg Config, state *app.State, devices driver.DeviceManager) (*Server, e
 	mux := http.NewServeMux()
 	mux.Handle("/", ui)
 	mux.Handle("/ws/watch", originChecked(cfg.Addr, websocket.Handler(hub.Register)))
-	for _, rt := range h.routes() {
-		mux.HandleFunc(rt.path, only(rt.method, rt.handler))
-	}
+	api.Register(mux, state, devices, cfg.FileRoot)
 
 	srv.http = &http.Server{
 		Addr:              cfg.Addr,

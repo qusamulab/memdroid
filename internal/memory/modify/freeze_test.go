@@ -4,18 +4,17 @@ import (
 	"testing"
 
 	"memdroid/internal/driver/drivertest"
+	"memdroid/internal/memory/poller"
 	"memdroid/internal/memory/search"
-	"memdroid/internal/poller"
 )
 
 func TestFreezeAllRejectsTooManyCandidatesBeforeStarting(t *testing.T) {
 	d := drivertest.New()
-	s := search.NewSession(1, search.TypeInt32, d)
 	candidates := make(map[uintptr][]byte)
 	for i := range poller.MaxTasks + 1 {
 		candidates[uintptr(i)] = []byte{1, 0, 0, 0}
 	}
-	s.SetCandidates(candidates)
+	s := search.Restore(search.Saved{PID: 1, ValueType: search.TypeInt32, Candidates: candidates})
 	f := NewFreezer()
 	defer f.UnfreezeAll()
 	n, err := f.FreezeAllCandidates(d, s)

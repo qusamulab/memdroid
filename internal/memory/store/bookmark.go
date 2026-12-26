@@ -59,15 +59,6 @@ func (bl *BookmarkList) Replace(entries []Bookmark) {
 	bl.entries = slices.Clone(entries)
 }
 
-func (bl *BookmarkList) Get(index int) (Bookmark, bool) {
-	bl.mu.RLock()
-	defer bl.mu.RUnlock()
-	if index < 0 || index >= len(bl.entries) {
-		return Bookmark{}, false
-	}
-	return bl.entries[index], true
-}
-
 func (bl *BookmarkList) Len() int {
 	bl.mu.RLock()
 	defer bl.mu.RUnlock()

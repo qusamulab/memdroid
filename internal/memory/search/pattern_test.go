@@ -152,14 +152,14 @@ func TestSearchPattern(t *testing.T) {
 				t.Fatalf("ParsePattern(%q): %v", c.pattern, err)
 			}
 
-			res, err := SearchPattern(f, 1, p)
+			res, err := NewSession(1, TypeInt32, f).SearchPattern(p)
 			if err != nil {
 				t.Fatalf("SearchPattern: %v", err)
 			}
 			if res.Truncated {
 				t.Errorf("Truncated = true, want false for %d matches", len(res.Matches))
 			}
-			if got := res.Addrs(); !slices.Equal(got, c.wantAddrs) {
+			if got := matchAddrs(res); !slices.Equal(got, c.wantAddrs) {
 				t.Fatalf("Addrs() = %#x, want %#x", got, c.wantAddrs)
 			}
 			for i, m := range res.Matches {
@@ -168,18 +168,18 @@ func TestSearchPattern(t *testing.T) {
 				}
 			}
 
-			cm := res.CandidateMap()
+			cm := res.candidateMap()
 			if got, want := len(cm), len(c.wantAddrs); got != want {
-				t.Errorf("len(CandidateMap()) = %d, want %d", got, want)
+				t.Errorf("len(candidateMap()) = %d, want %d", got, want)
 			}
 			for i, addr := range c.wantAddrs {
 				v, ok := cm[addr]
 				if !ok {
-					t.Errorf("CandidateMap() is missing 0x%x", addr)
+					t.Errorf("candidateMap() is missing 0x%x", addr)
 					continue
 				}
 				if !bytes.Equal(v, c.wantVals[i]) {
-					t.Errorf("CandidateMap()[0x%x] = %x, want %x", addr, v, c.wantVals[i])
+					t.Errorf("candidateMap()[0x%x] = %x, want %x", addr, v, c.wantVals[i])
 				}
 			}
 		})
@@ -189,7 +189,7 @@ func TestSearchPattern(t *testing.T) {
 func TestSearchPatternEmpty(t *testing.T) {
 	f := drivertest.New(drivertest.Region{Start: 0x1000, Name: "[heap]", Data: regionData(16, nil)})
 	for _, p := range []Pattern{nil, {}} {
-		res, err := SearchPattern(f, 1, p)
+		res, err := NewSession(1, TypeInt32, f).SearchPattern(p)
 		if err == nil {
 			t.Errorf("SearchPattern(%v) = %v, nil; want an error", p, res)
 		}
@@ -198,11 +198,11 @@ func TestSearchPatternEmpty(t *testing.T) {
 
 func TestSearchPatternAddrsAndCandidateMapOnEmptyResult(t *testing.T) {
 	var res PatternResult
-	if got := res.Addrs(); len(got) != 0 {
+	if got := matchAddrs(res); len(got) != 0 {
 		t.Errorf("Addrs() = %v, want empty", got)
 	}
-	if got := res.CandidateMap(); len(got) != 0 {
-		t.Errorf("CandidateMap() = %v, want empty", got)
+	if got := res.candidateMap(); len(got) != 0 {
+		t.Errorf("candidateMap() = %v, want empty", got)
 	}
 }
 
@@ -220,7 +220,7 @@ func TestSearchPatternTruncates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParsePattern: %v", err)
 	}
-	res, err := SearchPattern(f, 1, p)
+	res, err := NewSession(1, TypeInt32, f).SearchPattern(p)
 	if err != nil {
 		t.Fatalf("SearchPattern: %v", err)
 	}
@@ -232,7 +232,7 @@ func TestSearchPatternTruncates(t *testing.T) {
 		t.Fatalf("len(Matches) = %d, want %d", got, want)
 	}
 	// The kept matches must be the lowest addresses, in order.
-	addrs := res.Addrs()
+	addrs := matchAddrs(res)
 	if !slices.IsSorted(addrs) {
 		t.Errorf("Addrs() is not sorted: %#x", addrs)
 	}
@@ -253,21 +253,15 @@ func TestSearchPatternSeedsSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParsePattern: %v", err)
 	}
-	res, err := SearchPattern(f, 1, p)
-	if err != nil {
+	s := NewSession(1, TypeInt32, f)
+	if _, err := s.SearchPattern(p); err != nil {
 		t.Fatalf("SearchPattern: %v", err)
 	}
-
-	s := NewSession(1, TypeInt32, f)
-	s.SetCandidatesAs(TypeBytes, res.CandidateMap())
 
 	if got, want := s.Type(), TypeBytes; got != want {
 		t.Errorf("Type() = %v, want %v", got, want)
 	}
 	if got := sortedAddrs(s.Snapshot()); !slices.Equal(got, []uintptr{base + 4}) {
 		t.Errorf("session addrs = %#x, want %#x", got, []uintptr{base + 4})
-	}
-	if got, want := s.candidateWidth(), 2; got != want {
-		t.Errorf("candidateWidth() = %d, want %d", got, want)
 	}
 }

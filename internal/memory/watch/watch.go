@@ -2,17 +2,11 @@ package watch
 
 import (
 	"bytes"
-	"context"
-	"fmt"
 	"time"
 
 	"memdroid/internal/driver"
 	"memdroid/internal/memory/search"
-	"memdroid/internal/poller"
 )
-
-// DefaultPollInterval is shared by watches and alerts in both frontends.
-const DefaultPollInterval = 500 * time.Millisecond
 
 // ChangeEvent is emitted when a watched value changes.
 type ChangeEvent struct {
@@ -25,12 +19,12 @@ type ChangeEvent struct {
 // changes. Listeners are invoked from watcher goroutines and must be safe for
 // concurrent use.
 type Watcher struct {
-	pool     *poller.Pool
+	values   valuePoller
 	onChange listeners[ChangeEvent]
 }
 
 func NewWatcher() *Watcher {
-	return &Watcher{pool: poller.New()}
+	return &Watcher{values: newValuePoller("watch")}
 }
 
 // OnChange registers fn to receive every change event and returns a function
@@ -44,48 +38,23 @@ func (w *Watcher) OnChange(fn func(ChangeEvent)) (remove func()) {
 // Returns an error if addr is already being watched, the type has no fixed
 // size, or the initial read fails.
 func (w *Watcher) Watch(drv driver.Driver, pid int, addr uintptr, vt search.ValueType, interval time.Duration) error {
-	if interval <= 0 {
-		return fmt.Errorf("interval must be positive")
-	}
-	size := vt.Size()
-	if size == 0 {
-		return fmt.Errorf("watch does not support the %s type", vt)
-	}
-
-	initial, err := drv.Peek(pid, addr, size)
-	if err != nil {
-		return fmt.Errorf("watch: initial read failed: %w", err)
-	}
-	last := bytes.Clone(initial)
-
-	return w.pool.StartContext(driver.Context(drv), addr, func(ctx context.Context) {
-		drv = driver.WithContext(drv, ctx)
-		w.pool.Every(ctx, interval, func() {
-			cur, err := drv.Peek(pid, addr, size)
-			if err != nil {
-				return
-			}
-			if bytes.Equal(cur, last) {
-				return
-			}
-			w.onChange.emit(ChangeEvent{
-				Addr: addr,
-				Prev: search.FormatValue(last, vt),
-				Cur:  search.FormatValue(cur, vt),
-			})
-			// Clone rather than copy: a short read at a remapped boundary
-			// returns fewer bytes, and copy would leave stale trailing bytes
-			// in last, so it could never compare equal again.
-			last = bytes.Clone(cur)
+	return w.values.start(drv, pid, addr, vt, interval, func(_ driver.Driver, prev, cur []byte) {
+		if bytes.Equal(cur, prev) {
+			return
+		}
+		w.onChange.emit(ChangeEvent{
+			Addr: addr,
+			Prev: search.FormatValue(prev, vt),
+			Cur:  search.FormatValue(cur, vt),
 		})
 	})
 }
 
 // Unwatch stops watching addr.
-func (w *Watcher) Unwatch(addr uintptr) error { return w.pool.Stop(addr) }
+func (w *Watcher) Unwatch(addr uintptr) error { return w.values.pool.Stop(addr) }
 
 // UnwatchAll stops all watchers.
-func (w *Watcher) UnwatchAll() { w.pool.StopAll() }
+func (w *Watcher) UnwatchAll() { w.values.pool.StopAll() }
 
 // List returns all currently watched addresses.
-func (w *Watcher) List() []uintptr { return w.pool.List() }
+func (w *Watcher) List() []uintptr { return w.values.pool.List() }

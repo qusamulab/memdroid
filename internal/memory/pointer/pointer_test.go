@@ -36,10 +36,6 @@ func (f *fakeDriver) putPtr(addr, val uintptr) {
 
 func (f *fakeDriver) ReadMaps(int) ([]driver.Region, error) { return f.regions, nil }
 
-func (f *fakeDriver) ReadMapsFiltered(_ int, _ driver.RegionFilter, _, _ uintptr) ([]driver.Region, error) {
-	return f.regions, nil
-}
-
 func (f *fakeDriver) ReadRegion(_ int, addr uintptr, size int) ([]byte, error) {
 	for _, r := range f.regions {
 		if addr >= r.Start && addr < r.End {
@@ -69,9 +65,6 @@ func (f *fakeDriver) Detach(int) error                             { return nil 
 func (f *fakeDriver) Stop(int) error                               { return nil }
 func (f *fakeDriver) Continue(int) error                           { return nil }
 func (f *fakeDriver) Poke(int, uintptr, []byte) error              { return nil }
-func (f *fakeDriver) ReadBytes(pid int, addr uintptr, n int) ([]byte, error) {
-	return f.ReadRegion(pid, addr, n)
-}
 
 // TestScanResolveRoundTrip builds a two-level pointer chain and verifies that
 // Scan discovers it and ResolveChain follows it back to the target.
